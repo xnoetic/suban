@@ -114,7 +114,6 @@ const tocTriggers = [...document.querySelectorAll('.open-toc, .toc-dock')];
 const tocDock = document.querySelector('.toc-dock');
 const shutToc = toc.querySelector('.shut');
 let lastTocTrigger = null;
-let dockOpenedByPointer = false;
 closeOnOtherPanel('toc', () => setToc(false));
 function syncTocExpanded(open) {
   for (const btn of tocTriggers) btn.setAttribute('aria-expanded', String(open));
@@ -140,16 +139,11 @@ toc.addEventListener('focusout', (e) => {
   if (e.relatedTarget && !toc.contains(e.relatedTarget) && (matchMedia('(max-width: 999px)').matches || paged() || document.documentElement.dataset.parallel === 'on'))
     setToc(false);
 });
-// 翻页阅读用鼠标点固定目录钮后关上目录，焦点会还给它，清掉免得按空格又打开目录；键盘走上去的不清。
-tocDock?.addEventListener('pointerdown', () => { dockOpenedByPointer = true; });
-tocDock?.addEventListener('keydown', () => { dockOpenedByPointer = false; });
-tocDock?.addEventListener('focus', () => {
-  if (!paged()) return;
-  if (dockOpenedByPointer || !tocDock.matches(':focus-visible')) {
-    dockOpenedByPointer = false;
-    tocDock.blur();
-  }
-});
+// 鼠标点过固定目录钮不留焦点，关上目录后接着按空格是翻页，不是又打开目录；键盘走上去的照旧。
+let dockPressed = false;
+tocDock?.addEventListener('pointerdown', () => { dockPressed = true; });
+for (const type of ['pointerup', 'pointercancel', 'keydown']) addEventListener(type, () => { dockPressed = false; }, true); // Safari 点按钮不给焦点，记号要自己清
+tocDock?.addEventListener('focus', () => { if (dockPressed || !tocDock.matches(':focus-visible')) tocDock.blur(); });
 if (tocNative) {
   toc.addEventListener('beforetoggle', (e) => { if (e.newState === 'open') openPanel('toc'); });
   toc.addEventListener('toggle', (e) => {
@@ -159,20 +153,22 @@ if (tocNative) {
     if (open) { reveal(here()); place(); shutToc.focus({ preventScroll: true }); }
   });
 } else {
+  let tocByPointer = false;
   for (const btn of tocTriggers) {
-    btn.addEventListener('click', () => setToc(!toc.classList.contains('open'), btn));
+    btn.addEventListener('click', (e) => { tocByPointer = e.detail > 0; setToc(!toc.classList.contains('open'), btn); });
   }
   shutToc?.addEventListener('click', () => setToc(false));
+  // 冒泡时再关：reader-chrome.js 要先看到目录还开着，这一下才只关目录，不顺带展开顶栏。
   document.addEventListener('pointerdown', (e) => {
     if (!toc.classList.contains('open')) return;
     if (toc.contains(e.target) || tocTriggers.some((b) => b.contains(e.target))) return;
     setToc(false);
-  }, true);
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && toc.classList.contains('open')) {
       setToc(false);
-      if (!dockOpenedByPointer) (lastTocTrigger ?? tocTriggers[0])?.focus();
-      dockOpenedByPointer = false;
+      const back = lastTocTrigger ?? tocTriggers[0];
+      if (!tocByPointer || back !== tocDock) back?.focus();
     }
   });
 }

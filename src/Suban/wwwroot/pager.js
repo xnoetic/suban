@@ -569,11 +569,12 @@ function slides(el) {
   for (let x = el; x && x !== reader; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 && auto(x, 'overflowX')) return true;
   return false;
 }
-/** 指着的地方自己还能往这边上下滚。 */
-function scrolls(el, by) {
+/** 指着的地方自己还能往这边滚：上下，或左右。 */
+function scrolls(el, by, side = false) {
+  const [pos, size, whole, axis] = side ? ['scrollLeft', 'clientWidth', 'scrollWidth', 'overflowX'] : ['scrollTop', 'clientHeight', 'scrollHeight', 'overflowY'];
   for (let x = el; x && x !== reader && x !== document.body; x = x.parentElement) {
-    if (x.scrollHeight <= x.clientHeight + 1 || !auto(x, 'overflowY')) continue;
-    if (by > 0 ? x.scrollTop + x.clientHeight < x.scrollHeight - 1 : x.scrollTop > 0) return true;
+    if (x[whole] <= x[size] + 1 || !auto(x, axis)) continue;
+    if (by > 0 ? x[pos] + x[size] < x[whole] - 1 : x[pos] > 0) return true;
   }
   return false;
 }
@@ -601,10 +602,11 @@ addEventListener('keydown', (e) => {
   if (!paged()) return;
   const el = document.activeElement ?? document.body;
   if (keyBlocked(el)) return;
-  const wayHint = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+  const down = /Down$/.test(e.key) ? 1 : -1;
   const action = pageKeyAction(e, {
     onControl: Boolean(el.closest?.('a, button, summary, [role="button"], [tabindex="0"]')),
-    scrollsY: Boolean(wayHint && scrolls(el, wayHint)),
+    scrollsX: /^Arrow(Left|Right)$/.test(e.key) && scrolls(el, e.key === 'ArrowRight' ? 1 : -1, true),
+    scrollsY: /^(Arrow|Page)(Up|Down)$/.test(e.key) && scrolls(el, down),
   });
   if (!action) return;
   if (action.type === 'turn') turn(action.way, { cross: action.cross });

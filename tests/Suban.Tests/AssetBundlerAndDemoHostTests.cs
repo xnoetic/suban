@@ -26,7 +26,7 @@ public sealed class AssetBundlerAndDemoHostTests(WebApplicationFactory<Program> 
         Assert.Contains("immutable", cssRes.Headers.CacheControl?.ToString() ?? "");
         var cssBody = await cssRes.Content.ReadAsStringAsync();
         Assert.Contains("html[data-flow=\"page\"] .toc-dock", cssBody);
-        Assert.Contains("html[data-flow=\"page\"] .open-toc { display: none; }", cssBody);
+        Assert.Contains("html[data-flow=\"page\"]:has(.toc-dock) .open-toc { display: none; }", cssBody);
 
         var jsRes = await client.GetAsync(assets.Js("reader"));
         Assert.Equal(HttpStatusCode.OK, jsRes.StatusCode);

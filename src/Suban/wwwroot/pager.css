@@ -20,10 +20,10 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
 
 @media screen {
   html[data-flow="page"] { height: 100%; overflow: hidden; overscroll-behavior: none; scrollbar-gutter: auto; scroll-padding: 0; }
-  /* 翻页阅读的目录按钮固定在页边，不占顶栏位置 */
-  html[data-flow="page"] .open-toc { display: none; }
+  /* 翻页阅读的目录按钮固定在页边，不占顶栏位置；宿主页面没有放固定钮的，顶栏那枚照旧留着 */
+  html[data-flow="page"]:has(.toc-dock) .open-toc { display: none; }
   @media (min-width: 700px) {
-    html[data-flow="page"] .bar > .pages { margin-inline-end: auto; }
+    html[data-flow="page"]:has(.toc-dock) .bar > .pages { margin-inline-end: auto; }
     html[data-flow="page"] .bar > :is(.open-parallel, .open-layers, .open-flow, .open-prefs, .who) { margin-inline-start: 0; }
   }
   html[data-flow="page"] .toc-dock {

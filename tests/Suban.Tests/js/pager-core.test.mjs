@@ -134,6 +134,13 @@ test('翻页键盘快捷键：左右/上下箭头、PageUp/PageDown、空格、H
   assert.equal(pageKeyAction({ key: 'ArrowUp' }, { scrollsY: true }), null);
   assert.deepEqual(pageKeyAction({ key: 'ArrowRight' }, { scrollsY: true }), { type: 'turn', way: 1, cross: true });
 
+  // PageUp/PageDown 同上下箭头；能横滚的宽表宽图让出左右箭头，不拦上下箭头
+  assert.equal(pageKeyAction({ key: 'PageDown' }, { scrollsY: true }), null);
+  assert.equal(pageKeyAction({ key: 'PageUp' }, { scrollsY: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowRight' }, { scrollsX: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowLeft' }, { scrollsX: true }), null);
+  assert.deepEqual(pageKeyAction({ key: 'ArrowDown' }, { scrollsX: true }), { type: 'turn', way: 1, cross: true });
+
   // 修饰键、组合输入、已被拦截事件一律忽略
   assert.equal(pageKeyAction({ key: 'ArrowRight', metaKey: true }), null);
   assert.equal(pageKeyAction({ key: 'ArrowLeft', ctrlKey: true }), null);

@@ -369,4 +369,9 @@ test('isPageTapGesture accepts mouse clicks in both modes and touch taps in scro
     false,
   );
   assert.equal(isPageTapGesture(null, { x: 400, y: 300, scrollY: 0 }), false);
+
+  // 连着两下：鼠标是双击选词，不算；手指是收起再展开，照样算
+  const twice = (type) => isPageTapGesture({ x: 200, y: 300, scrollY: 0, type }, { x: 200, y: 300, scrollY: 0, clicks: 2 });
+  assert.equal(twice('mouse'), false);
+  assert.equal(twice('touch'), true);
 });

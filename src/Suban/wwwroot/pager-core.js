@@ -93,7 +93,7 @@ export const pullOf = (dx, dy, need = 72) => (Math.abs(dx) < Math.abs(dy) * 1.4 
 const PAGE_KEYS = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 };
 
 /** 翻页阅读的键盘快捷键：左右/上下箭头、PageUp/PageDown、空格、Home/End。 */
-export function pageKeyAction(e, { onControl = false, scrollsY = false } = {}) {
+export function pageKeyAction(e, { onControl = false, scrollsX = false, scrollsY = false } = {}) {
   if (!e || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return null;
   if (e.key === ' ') {
     if (onControl) return null;
@@ -102,7 +102,7 @@ export function pageKeyAction(e, { onControl = false, scrollsY = false } = {}) {
   if (e.shiftKey) return null;
   const way = PAGE_KEYS[e.key] ?? 0;
   if (way) {
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && scrollsY) return null;
+    if (/^Arrow(Left|Right)$/.test(e.key) ? scrollsX : scrollsY) return null; // 焦点所在的图、表自己还能滚，先让它滚
     return { type: 'turn', way, cross: !e.repeat };
   }
   if (e.key === 'Home') return { type: 'edge', edge: 'first' };

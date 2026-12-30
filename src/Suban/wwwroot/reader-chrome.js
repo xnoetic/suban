@@ -189,8 +189,8 @@ if (document.body.classList.contains('reading') && site && bar) {
   document.addEventListener('click', (e) => {
     const from = pageTap;
     pageTap = null;
-    if (!from || e.defaultPrevented || e.detail !== 1 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (!isPageTapGesture(from, { x: e.clientX, y: e.clientY, scrollY }, { isPaged: paged() })) return;
+    if (!from || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!isPageTapGesture(from, { x: e.clientX, y: e.clientY, scrollY, clicks: e.detail }, { isPaged: paged() })) return;
     if (ctrl.state().open || zoomed() || covered() || getSelection()?.isCollapsed === false) return;
     if (!isPageToggleTarget(e.target)) return;
     ctrl.toggleClick(scrollY);
