@@ -76,10 +76,11 @@ public sealed partial class ScriptTables
         return string.Join('\n', lines);
     }
 
+    // 间隔号「・」（U+30FB）也编在片假名区里，中文的篇名、回目、人名常用，不算假名。
     private static bool ContainsKana(string s)
     {
         foreach (var ch in s)
-            if ((ch >= '\u3040' && ch <= '\u30FF') || (ch >= '\u31F0' && ch <= '\u31FF'))
+            if (ch is >= '\u3040' and <= '\u30FF' and not '\u30FB' or >= '\u31F0' and <= '\u31FF')
                 return true;
         return false;
     }

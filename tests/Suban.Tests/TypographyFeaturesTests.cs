@@ -120,6 +120,14 @@ public sealed class TypographyFeaturesTests
     }
 
     [Fact]
+    public void InterpunctIsNotKanaSoChineseLinesStillConvert()
+    {
+        var scripts = ScriptTables.LoadDefault();
+        Assert.Equal("第一至十回・第一回　宴桃园豪杰三结义", scripts.Convert("第一至十回・第一回　宴桃園豪傑三結義", Script.Hans));
+        Assert.Equal("東京の駅・図書館", scripts.Convert("東京の駅・図書館", Script.Hans)); // 真有假名的日语原句照旧不动
+    }
+
+    [Fact]
     public void BookBriefAndCustomBlockSameScriptFlagConvertProperly()
     {
         var scripts = ScriptTables.LoadDefault();
