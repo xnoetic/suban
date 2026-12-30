@@ -85,4 +85,38 @@ public sealed class AssetBundlerAndDemoHostTests(WebApplicationFactory<Program> 
         Assert.Contains("lang=\"zh-Hant\"", html);
         Assert.Contains("殘紅", html);
     }
+
+    [Fact]
+    public void AssetBundler_ResolvesPublishedRclStaticFontsUnderPackageIdDirectory()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "suban-publish-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var webRoot = Path.Combine(temp, "wwwroot");
+            var fontDir = Path.Combine(webRoot, "_content", "Xnoetic.Suban", "fonts", "wenkai");
+            Directory.CreateDirectory(fontDir);
+            var fakeFont = Path.Combine(fontDir, "common-0.woff2");
+            File.WriteAllBytes(fakeFont, [0x77, 0x4F, 0x46, 0x32]);
+
+            var env = new IsolatedWebHostEnvironment(temp, webRoot);
+            var bundler = new AssetBundler(env);
+            Assert.True(bundler.TryResolveStaticFile("fonts/wenkai/common-0.woff2", out var resolved, out var contentType));
+            Assert.Equal(Path.GetFullPath(fakeFont), Path.GetFullPath(resolved));
+            Assert.Equal("font/woff2", contentType);
+        }
+        finally
+        {
+            if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    private sealed class IsolatedWebHostEnvironment(string contentRoot, string webRoot) : Microsoft.AspNetCore.Hosting.IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "IsolatedHost";
+        public Microsoft.Extensions.FileProviders.IFileProvider WebRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+        public string WebRootPath { get; set; } = webRoot;
+        public string EnvironmentName { get; set; } = "Production";
+        public string ContentRootPath { get; set; } = contentRoot;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
 }

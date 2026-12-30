@@ -573,9 +573,8 @@ public sealed partial class AssetBundler
         var norm = relative.Replace('\\', '/').TrimStart('/');
         if (norm.Contains("..", StringComparison.Ordinal)) return false;
 
-        foreach (var root in new[] { _hostRoot, _subanDevRoot, PublishedRclWwwRoot() })
+        foreach (var root in StaticRoots())
         {
-            if (string.IsNullOrEmpty(root)) continue;
             var candidate = Path.GetFullPath(Path.Combine(root, norm));
             var fullRoot = Path.GetFullPath(root);
             var rootPrefix = fullRoot.EndsWith(Path.DirectorySeparatorChar) ? fullRoot : fullRoot + Path.DirectorySeparatorChar;
@@ -591,10 +590,20 @@ public sealed partial class AssetBundler
         return false;
     }
 
-    private static string? PublishedRclWwwRoot()
+    private IEnumerable<string> StaticRoots()
     {
-        var published = Path.Combine(AppContext.BaseDirectory, "wwwroot", "_content", "Suban");
-        return Directory.Exists(published) ? published : null;
+        if (!string.IsNullOrEmpty(_hostRoot)) yield return _hostRoot;
+        if (!string.IsNullOrEmpty(_subanDevRoot)) yield return _subanDevRoot;
+        // RCL 发布产物按 PackageId（Xnoetic.Suban）或程序集名（Suban）落于 wwwroot/_content/<id>/。
+        foreach (var baseDir in new[] { _hostRoot, Path.Combine(AppContext.BaseDirectory, "wwwroot") })
+        {
+            if (string.IsNullOrEmpty(baseDir)) continue;
+            foreach (var sub in new[] { "Xnoetic.Suban", "Suban" })
+            {
+                var published = Path.Combine(baseDir, "_content", sub);
+                if (Directory.Exists(published)) yield return published;
+            }
+        }
     }
 
     private static string? LocateSubanWwwRoot(string contentRoot)

@@ -24,10 +24,14 @@
 ```xml
 <Choose>
   <When Condition="'$(SubanProject)' != '' and Exists('$(SubanProject)')">
-    <ProjectReference Include="$(SubanProject)" />
+    <ItemGroup>
+      <ProjectReference Include="$(SubanProject)" />
+    </ItemGroup>
   </When>
   <Otherwise>
-    <ProjectReference Include="..\suban\src\Suban\Suban.csproj" />
+    <ItemGroup>
+      <ProjectReference Include="..\suban\src\Suban\Suban.csproj" />
+    </ItemGroup>
   </Otherwise>
 </Choose>
 ```
