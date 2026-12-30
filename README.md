@@ -50,22 +50,21 @@
 
 ## 在宿主项目中引用
 
-推荐通过公开仓库 `git submodule`（如 `src/suban`）锁定版本，并支持可选本地源码覆盖联调：
+`xnoetic/dengxia` 与 `xnoetic/wenmai` 均通过公开仓库 `git submodule` 挂载到 `vendor/suban` 锁定版本：
+
+```bash
+git submodule add https://github.com/xnoetic/suban.git vendor/suban
+```
+
+宿主项目直接引用 submodule 内的 `Suban.csproj`：
 
 ```xml
-<Choose>
-  <When Condition="'$(SubanProject)' != '' and Exists('$(SubanProject)')">
-    <ItemGroup>
-      <ProjectReference Include="$(SubanProject)" />
-    </ItemGroup>
-  </When>
-  <Otherwise>
-    <ItemGroup>
-      <ProjectReference Include="..\suban\src\Suban\Suban.csproj" />
-    </ItemGroup>
-  </Otherwise>
-</Choose>
+<ItemGroup>
+  <ProjectReference Include="..\..\vendor\suban\src\Suban\Suban.csproj" />
+</ItemGroup>
 ```
+
+克隆宿主仓库时须一并拉取 submodule（`git clone --recurse-submodules <repo>`，或克隆、新建 worktree 后执行 `git submodule update --init --recursive`）。
 
 注册与挂载：
 

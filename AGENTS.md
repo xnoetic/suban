@@ -18,3 +18,11 @@ dotnet build Suban.slnx
 dotnet test Suban.slnx
 node --test tests/Suban.Tests/js/*.test.mjs
 ```
+
+## 下游联动升级（dengxia / wenmai）
+
+`xnoetic/dengxia` 与 `xnoetic/wenmai` 均通过 git submodule（`vendor/suban`）锁定并引用本仓库。
+
+- **每次更新 `suban` 必须同步升级下游引用**：凡向 `suban` 提交并推送更新，必须同步将 `dengxia` 与 `wenmai` 的 `vendor/suban` submodule 指针升级到 `suban` 最新版本，不得让下游引用滞后。
+- **升级后必须分别校验**：升级两仓的 `vendor/suban` 后，分别按两仓各自的 `AGENTS.md` 跑完完整构建与测试（含 C#、JS 及宿主扩展测试），确保两仓基于锁定的 `vendor/suban` 均可正常编译并通过测试。
+- **发现适配问题立即同步更新**：校验过程中若发现接口、排版、样式、脚本或构建适配问题，必须同步修复 `suban` 与对应的 `dengxia` / `wenmai`（重新推送 `suban`、更新下游 `vendor/suban` 指针并复验全绿），不得留下带适配缺陷或未校验的升级。

@@ -618,12 +618,12 @@ public sealed partial class AssetBundler
         {
             var direct = Path.Combine(dir.FullName, "src", "Suban", "wwwroot");
             if (Directory.Exists(direct)) return direct;
+            var vendor = Path.Combine(dir.FullName, "vendor", "suban", "src", "Suban", "wwwroot");
+            if (Directory.Exists(vendor)) return vendor;
             var srcSubmodule = Path.Combine(dir.FullName, "src", "suban", "src", "Suban", "wwwroot");
             if (Directory.Exists(srcSubmodule)) return srcSubmodule;
             var sibling = Path.Combine(dir.FullName, "suban", "src", "Suban", "wwwroot");
             if (Directory.Exists(sibling)) return sibling;
-            var vendor = Path.Combine(dir.FullName, "vendor", "suban", "src", "Suban", "wwwroot");
-            if (Directory.Exists(vendor)) return vendor;
         }
         return null;
     }
