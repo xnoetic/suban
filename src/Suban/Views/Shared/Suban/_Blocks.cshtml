@@ -56,7 +56,8 @@
         if (line.Aria is { Length: > 0 } aria)
             return new HtmlString($"<span class=\"drama-aria\">{RenderPart(aria + " ", line.At, 0, false, last: false, allowMath: false)}</span>"
                 + InlineHtmlRenderer.HideQuoteMarks(RenderPart(line.Text, line.At, aria.EnumerateRunes().Count() + 1, false, allowMath: false)));
-        if (TextFormat.SplitSpeaker(line.Text) is { } speaker)
+        // 唱词「碧云天　黄花地」也用全角空格断句，开头那半句不是角色名。
+        if (TextFormat.SplitSpeaker(line.Text) is { } speaker && !(line.IsVerse && speaker.EndsWith('　')))
             return new HtmlString($"<strong class=\"drama-speaker\">{RenderPart(speaker, line.At, 0, false, last: false)}</strong>"
                 + RenderPart(line.Text[speaker.Length..], line.At, speaker.EnumerateRunes().Count(), false));
         return new HtmlString(InlineHtmlRenderer.HideQuoteMarks(RenderPart(line.Text, line.At, 0, false)));

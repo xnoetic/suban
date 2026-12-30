@@ -86,6 +86,14 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
     [InlineData("10 Hz 的声音人耳听不见。", "plain", "")]
     [InlineData("一天早晨，他说：今天不去了。", "plain", "")]
     [InlineData("电压：U = IR", "entry", "电压：")]
+    [InlineData("colour　[ˈkʌlə]　n. 颜色", "word", "colour　")]
+    [InlineData("Smith [3] found that people prefer tea.", "foreign", "")]
+    [InlineData("The cat [sic] sat on the mat.", "foreign", "")]
+    [InlineData("2 NaOH + H2SO4 = Na2SO4 + 2 H2O", "foreign", "")]
+    [InlineData("— Привет! Как дела?", "dialogue", "— ")]
+    [InlineData("—Samuel Johnson", "foreign", "")]
+    [InlineData("-COOH 基团", "foreign", "")]
+    [InlineData("Unit 3: At the zoo", "foreign", "")]
     public void ModernParagraphKindsKeepLeadPlusRestEqualToTheSource(string text, string kind, string lead)
     {
         var p = Classify(text);
@@ -112,6 +120,10 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
     [InlineData("登楼的人踌躇（chóuchú）良久", "踌躇")]
     [InlineData("费祎（yī）", "祎")]
     [InlineData("一只𬶋（héng）", "𬶋")]
+    [InlineData("古都西安（xī'ān）", "西安")]
+    [InlineData("老庄稼（zhuāngjia）", "庄稼")]
+    [InlineData("战略（lüè）", "略")]
+    [InlineData("木（き）", "木")]
     public void ReadingsInBracketsAttachToTheRightCharacters(string text, string expected)
     {
         var span = Assert.Single(RubySyntax.FindSpans(text));
@@ -126,6 +138,11 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
     [InlineData("速度（speed）")]
     [InlineData("他来了（笑）。")]
     [InlineData("（しゃしん）")]
+    [InlineData("街角的咖啡馆（café）")]
+    [InlineData("个人简历（résumé）")]
+    [InlineData("局势的缓和（détente）")]
+    [InlineData("主格（が）")]
+    [InlineData("起点（から）")]
     public void BracketsThatAreNotReadingsAreLeftAlone(string text) => Assert.Empty(RubySyntax.FindSpans(text));
 
     [Fact]
@@ -200,6 +217,16 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
         }
         Assert.Equal("甲　", TextFormat.SplitSpeaker("甲　你看。"));
         Assert.Null(TextFormat.SplitSpeaker("他说，走吧：现在就走。"));
+    }
+
+    [Fact]
+    public async Task SungVerseDoesNotTurnItsFirstPhraseIntoASpeaker()
+    {
+        using var client = factory.CreateClient();
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/read/textbook-demo/01"));
+        Assert.Contains("<strong class=\"drama-speaker\">甲　</strong>", html);
+        Assert.Contains("碧云天　黄花地", html);
+        Assert.DoesNotContain("<strong class=\"drama-speaker\">碧云天", html);
     }
 
     [Theory]
