@@ -26,9 +26,10 @@ public sealed record DemoNoteBlock(string Title, string Body) : CustomBlock
 
 public sealed class DemoExtensionRenderer : IBlockExtensionRenderer
 {
-    public IHtmlContent Render(CustomBlock block, ReaderView reader) => block switch
+    public IHtmlContent Render(Block block, ReaderView? reader) => block switch
     {
         DemoNoteBlock d => new HtmlString($"<aside class=\"demo-ext\" data-ext=\"1\"><strong>{HtmlEncoder.Default.Encode(d.Title)}</strong><p>{HtmlEncoder.Default.Encode(d.Body)}</p></aside>"),
+        Figure f => new HtmlString($"<figure class=\"fig\" data-fig=\"{HtmlEncoder.Default.Encode(f.Kind)}\"></figure>"),
         _ => HtmlString.Empty,
     };
 }

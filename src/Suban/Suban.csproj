@@ -20,9 +20,9 @@
     <InternalsVisibleTo Include="Suban.Tests" />
   </ItemGroup>
 
-  <!-- 简繁对照基础词表随程序集输出，同时宿主可在运行时传入 Supabase 热刷新词表覆盖。 -->
+  <!-- 简繁对照基础词表内嵌进程序集，避免与宿主自带 glyphs/*.txt 在 publish 时发生 NETSDK1152 路径冲突。 -->
   <ItemGroup>
-    <Content Include="glyphs\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="glyphs\*.txt" LogicalName="Suban.Glyphs.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- 将阅读器源码 CSS/JS 与 KaTeX/霞鹜文楷清单嵌入程序集，确保单目录发布镜像内 AssetBundler 零路径依赖。

@@ -66,6 +66,9 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
     /// <summary>无歧义书名别名、简称或分部名（如《黄帝内经》的「素问」「灵枢」「内经」），供跨书互引与书库检索共用。</summary>
     public IReadOnlyList<string> Aliases { get; init; } = [];
 
+    /// <summary>一句话简介；可选，供开屏、导读卡片或书架提示使用。</summary>
+    public string Brief { get; init; } = "";
+
     public IReadOnlyList<Volume> Volumes { get; init; } = [];
     public IReadOnlyList<Section> Excerpt { get; init; } = [];
 
@@ -115,7 +118,7 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
             DramaCue dc => dc with { Text = Text(dc.Text) },
             DramaLine dl => dl with { Aria = dl.Aria is null ? null : Text(dl.Aria), Text = Text(dl.Text) },
             Illustration il => il with { Alt = Ours(il.Alt), Caption = il.Caption is null ? null : Ours(il.Caption) },
-            CustomBlock cb => cb.ConvertScript(Text, Ours),
+            CustomBlock cb => cb.ConvertScript(Text, Ours, lang == Original),
             _ => block,
         };
 
@@ -132,6 +135,7 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
             Title = Ours(Title),
             By = Ours(By),
             About = Ours(About),
+            Brief = Ours(Brief),
             Source = Ours(Source),
             Phrase = Text(Phrase),
             Volumes = [.. volumes.Values],
@@ -167,7 +171,7 @@ public sealed record Volume(string Slug, string Title, IReadOnlyList<Block> Bloc
     public IEnumerable<Heading> Headings => Blocks.OfType<Heading>();
 
     /// <summary>整卷连成一串，每段之间隔一个换行。<see cref="Block.At"/> 就是在这一串里的位置。白话释义不计入原文。</summary>
-    internal string Plain => TextCache.GetValue(Blocks, static b => new VolumeText(b)).Plain;
+    public string Plain => TextCache.GetValue(Blocks, static b => new VolumeText(b)).Plain;
     public Rune[] Runes => TextCache.GetValue(Blocks, static b => new VolumeText(b)).Runes;
 }
 
@@ -243,7 +247,7 @@ public abstract record CustomBlock : Block
     public virtual string? LayerLabel => null;
     public virtual string LayerTone => "qing";
     public virtual IReadOnlyList<string> AssetTags => [];
-    public virtual CustomBlock ConvertScript(Func<string, string> convertText, Func<string, string> convertUi) => this;
+    public virtual CustomBlock ConvertScript(Func<string, string> convertText, Func<string, string> convertUi, bool sameScript = false) => this;
 }
 
 
@@ -431,7 +435,7 @@ public sealed partial class Library
         return -1;
     }
 
-    internal static string PlainText(Block b) => TextFormat.PlainText(b);
+    public static string PlainText(Block b) => TextFormat.PlainText(b);
 
     [GeneratedRegex(@"^## (\d+)\. (.+)$", RegexOptions.Multiline)]
     private static partial Regex SectionHead();

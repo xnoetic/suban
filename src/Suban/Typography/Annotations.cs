@@ -95,7 +95,7 @@ public sealed record VolumeAnnotations(
         return PreCompressed.From(SafeJson.Serialize(dtos), CompressionLevel.Optimal);
     });
 
-    internal PreCompressed VariantsJson => _variantsJson.Value;
+    public PreCompressed VariantsJson => _variantsJson.Value;
 }
 
 public sealed record VariantDto(
@@ -394,7 +394,7 @@ public sealed partial class AnnotationIndex
     /// <summary>
     /// 异文两本字形转换：若底本与对校本原本不同，但转成目标字体后完全相同，则保留原字，避免出现「底本『干』→对校本『干』」。
     /// </summary>
-    internal static (string Base, string Compare) ConvertDiffPair(string baseText, string compareText, string lang, ScriptTables scripts)
+    public static (string Base, string Compare) ConvertDiffPair(string baseText, string compareText, string lang, ScriptTables scripts)
     {
         var b = string.IsNullOrEmpty(baseText) ? "" : scripts.Convert(baseText, lang);
         var c = string.IsNullOrEmpty(compareText) ? "" : scripts.Convert(compareText, lang);

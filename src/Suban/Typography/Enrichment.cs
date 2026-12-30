@@ -10,12 +10,12 @@ namespace Suban;
 /// 3. &lt;volSlug&gt;::&lt;heading&gt;::&lt;n&gt;：同卷重题按出现次序从 1 计；
 /// 4. &lt;volSlug&gt; 或 &lt;VolumeTitle&gt;：挂接于该卷开头（适合整卷无子标题的书）。
 /// </summary>
-internal static class EnrichmentAnchors
+public static class EnrichmentAnchors
 {
-    internal readonly record struct AnchorTarget(int VolumeIndex, int AfterBlockIndex);
+    public readonly record struct AnchorTarget(int VolumeIndex, int AfterBlockIndex);
 
     /// <summary>「## 锚点」起头的一章，Chunks 是它的正文，至少一段。</summary>
-    internal sealed record Section(string Key, AnchorTarget Target, IReadOnlyList<string> Chunks);
+    public sealed record Section(string Key, AnchorTarget Target, IReadOnlyList<string> Chunks);
 
     /// <summary>
     /// 从正文起处把一份释义或古注按「## 锚点」分章，对到书里的位置。两种文本只有这一套规矩：
@@ -165,7 +165,7 @@ internal static class EnrichmentAnchors
 }
 
 /// <summary>白话释义（gloss.md）解析与挂载，兼容无头部元信息的旧版文件。</summary>
-internal static class Glosses
+public static class Glosses
 {
     public static Book Attach(Book book, string markdown)
     {
@@ -286,7 +286,7 @@ public sealed partial record CommentaryGroup(string AnchorId, IReadOnlyList<Comm
 }
 
 /// <summary>多版本古注（classics/&lt;书&gt;/commentaries/&lt;slug&gt;.md）解析与挂载。</summary>
-internal static partial class Commentaries
+public static partial class Commentaries
 {
     private static readonly string[] RequiredMeta = ["注者", "版本", "原字", "来源", "版权"];
 

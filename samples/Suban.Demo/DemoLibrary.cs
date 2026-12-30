@@ -8,8 +8,7 @@ public sealed class DemoLibrary
 
     public DemoLibrary()
     {
-        var glyphDir = Path.Combine(AppContext.BaseDirectory, "glyphs");
-        Scripts = Directory.Exists(glyphDir) ? ScriptTables.FromDirectory(glyphDir) : ScriptTables.Empty;
+        Scripts = ScriptTables.LoadDefault();
 
         var raw = new List<Book>
         {

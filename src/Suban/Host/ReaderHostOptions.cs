@@ -3,19 +3,20 @@ using Microsoft.AspNetCore.Html;
 namespace Suban;
 
 /// <summary>
-/// 扩展块渲染接口：宿主站点（如灯下的交互图解 ArtifactBlock、命例或文脉自定义块）通过实现此接口
-/// 将继承自 <see cref="CustomBlock"/> 的业务块渲染到素版正文流中，而无需把业务逻辑写入素版。
+/// 扩展块渲染接口：宿主站点（如灯下的交互图解 ArtifactBlock、节选配图 Figure 或文脉自定义块）通过实现此接口
+/// 将扩展块或 Figure 渲染到素版正文流中，而无需把业务逻辑写入素版。
+/// 独立预览片段（如缘起页）渲染时 <paramref name="reader"/> 可为 null。
 /// </summary>
 public interface IBlockExtensionRenderer
 {
-    IHtmlContent Render(CustomBlock block, ReaderView reader);
+    IHtmlContent Render(Block block, ReaderView? reader);
 }
 
-/// <summary>默认空实现：未注册扩展块渲染器时跳过未知的自定义块。</summary>
+/// <summary>默认空实现：未注册扩展块渲染器时跳过未知的自定义块与宿主图块。</summary>
 public sealed class NullBlockExtensionRenderer : IBlockExtensionRenderer
 {
     public static readonly NullBlockExtensionRenderer Instance = new();
-    public IHtmlContent Render(CustomBlock block, ReaderView reader) => HtmlString.Empty;
+    public IHtmlContent Render(Block block, ReaderView? reader) => HtmlString.Empty;
 }
 
 /// <summary>
@@ -60,4 +61,7 @@ public sealed record ReaderHostOptions
 
     /// <summary>大卷校记独立接口前缀，默认 "/meta"。</summary>
     public string MetaBaseUrl { get; init; } = "/meta";
+
+    /// <summary>覆盖文章根元素上的 data-book 值（如跨站对读页隔离本机进度与划线）；留空时由 Book.IsWork 自动推导。</summary>
+    public string? BookDataId { get; init; }
 }

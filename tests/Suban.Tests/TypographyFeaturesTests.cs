@@ -38,8 +38,7 @@ public sealed class TypographyFeaturesTests
     [Fact]
     public void ScriptConversion_PreservesRuneCountAcrossStanzasAndDrama()
     {
-        var glyphDir = Path.Combine(AppContext.BaseDirectory, "glyphs");
-        var scripts = ScriptTables.FromDirectory(glyphDir);
+        var scripts = ScriptTables.LoadDefault();
 
         var md = """
 # 蝶恋花
@@ -67,8 +66,7 @@ public sealed class TypographyFeaturesTests
     [Fact]
     public void Finder_LocatesQuotedPassageIgnoringPunctuation()
     {
-        var glyphDir = Path.Combine(AppContext.BaseDirectory, "glyphs");
-        var scripts = ScriptTables.FromDirectory(glyphDir);
+        var scripts = ScriptTables.LoadDefault();
         var texts = new Dictionary<string, string>
         {
             ["zhuangzi/full.md"] = "# 庄子 齐物论\n\n昔者庄周梦为胡蝶，栩栩然胡蝶也。俄然觉，则蘧蘧然周也。",
@@ -113,5 +111,40 @@ public sealed class TypographyFeaturesTests
         var rendered = MathSyntax.RenderInline("能量 $E = mc^2$ 守恒", System.Text.Encodings.Web.HtmlEncoder.Default);
         Assert.Contains("math-inline", rendered);
         Assert.Contains("E = mc^2", rendered);
+    }
+
+    private sealed record ProbeCustomBlock(string Value, bool SameScriptSeen) : CustomBlock
+    {
+        public override CustomBlock ConvertScript(Func<string, string> convertText, Func<string, string> convertUi, bool sameScript = false) =>
+            this with { Value = sameScript ? Value : convertText(Value), SameScriptSeen = sameScript };
+    }
+
+    [Fact]
+    public void BookBriefAndCustomBlockSameScriptFlagConvertProperly()
+    {
+        var scripts = ScriptTables.LoadDefault();
+        var vol = TextFormat.ReadVolume("01.md", "# 简测 卷一\n\n花褪残红。", notesInline: false);
+        var blocks = vol.Blocks.Append(new ProbeCustomBlock("残红", false)).ToList();
+        var book = new Book("demo", "诗词", "东坡乐府", "苏轼", "花褪残红", "简介", "来源")
+        {
+            Era = "宋",
+            Original = Script.Hans,
+            Brief = "记录苏轼残红春景词作。",
+            Cover = Covers.ForWork("demo", "东坡乐府", "xuan"),
+            Volumes = [vol with { Blocks = blocks }],
+        };
+
+        var hans = book.In(Script.Hans, scripts);
+        var hant = book.In(Script.Hant, scripts);
+
+        Assert.Equal("记录苏轼残红春景词作。", hans.Brief);
+        Assert.Contains("殘紅", hant.Brief);
+
+        var hansProbe = hans.Volumes[0].Blocks.OfType<ProbeCustomBlock>().Single();
+        var hantProbe = hant.Volumes[0].Blocks.OfType<ProbeCustomBlock>().Single();
+        Assert.True(hansProbe.SameScriptSeen);
+        Assert.Equal("残红", hansProbe.Value);
+        Assert.False(hantProbe.SameScriptSeen);
+        Assert.Equal("殘紅", hantProbe.Value);
     }
 }

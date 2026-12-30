@@ -11,6 +11,7 @@
     var isMultilingual = Model.IsMultilingual;
     string Tex(string s) => isModern ? MathSyntax.RenderInline(s, Encoder) : Encoder.Encode(s);
     var bookHomeUrl = host.BookHomeUrl ?? b.Url;
+    var dataBook = host.BookDataId ?? (b.IsWork ? $"w:{b.Id}" : b.Id);
     var shareUrl = host.ShareUrl;
     var coverUrl = host.CoverUrl;
     var (parent, name) = ReaderView.Split(Model.Title);
@@ -145,7 +146,7 @@
                 }
             </p>
         </header>
-        <article class="@articleClasses" lang="@b.Lang" data-title="@Model.Title" data-place="@Model.Place" data-book="@(b.IsWork ? $"w:{b.Id}" : b.Id)" data-name="@b.Title" data-by="@b.By" data-paper="@b.Cover.Paper" data-ink="@b.Cover.Ink" data-cover-url="@coverUrl" data-share-url="@shareUrl" data-volume="@Model.Volume.Slug" data-ask="@host.EnableAsk" data-archive="@host.EnableArchiveNotice" data-others="@(host.EnableCommunity ? "on" : null)" data-has-parallel="@(Model.HasParallel ? "1" : null)">
+        <article class="@articleClasses" lang="@b.Lang" data-title="@Model.Title" data-place="@Model.Place" data-book="@dataBook" data-name="@b.Title" data-by="@b.By" data-paper="@b.Cover.Paper" data-ink="@b.Cover.Ink" data-cover-url="@coverUrl" data-share-url="@shareUrl" data-volume="@Model.Volume.Slug" data-ask="@host.EnableAsk" data-archive="@host.EnableArchiveNotice" data-others="@(host.EnableCommunity ? "on" : null)" data-has-parallel="@(Model.HasParallel ? "1" : null)">
             <partial name="Suban/_Blocks" model="Model.Blocks" />
         </article>
         @if (Model.Variants is { } v)

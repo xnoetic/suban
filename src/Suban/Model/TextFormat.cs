@@ -37,7 +37,7 @@ public static partial class TextFormat
         return new Volume(Path.GetFileNameWithoutExtension(file), title.Groups[1] is { Length: > 0 } t ? t.Value : "全书", [.. Place(blocks)]);
     }
 
-    internal static IEnumerable<Block> Place(IEnumerable<Block> blocks)
+    public static IEnumerable<Block> Place(IEnumerable<Block> blocks)
     {
         var at = 0;
         foreach (var b in blocks)
@@ -52,9 +52,9 @@ public static partial class TextFormat
         }
     }
 
-    internal static int Count(string text) => text.EnumerateRunes().Count();
+    public static int Count(string text) => text.EnumerateRunes().Count();
 
-    internal static string PlainText(Block b) => b switch
+    public static string PlainText(Block b) => b switch
     {
         Heading h => h.Text,
         Verse v => v.Text,
@@ -68,7 +68,7 @@ public static partial class TextFormat
         _ => "",
     };
 
-    internal static Block Classify(string chunk)
+    public static Block Classify(string chunk)
     {
         if (chunk == "……") return new Elision();
         // 卷内缺页和节选删节分开标明。页码属编校说明，不计入原文字数与检索。
@@ -90,7 +90,7 @@ public static partial class TextFormat
     }
 
     /// <summary>「赋文（注）赋文（注）」拆成一句赋文、一段注。一个字也不丢。</summary>
-    internal static IEnumerable<Block> SplitNotes(string chunk)
+    public static IEnumerable<Block> SplitNotes(string chunk)
     {
         var depth = 0;
         var start = 0;
@@ -108,7 +108,7 @@ public static partial class TextFormat
         }
     }
 
-    internal static List<string> Chunks(string text) =>
+    public static List<string> Chunks(string text) =>
         [.. text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim('\n')).Where(c => c != "")];
 
     /// <summary>按空行分段并保留每段首行在原文里的 1-based 行号，分段结果与 <see cref="Chunks"/> 逐段一致。</summary>

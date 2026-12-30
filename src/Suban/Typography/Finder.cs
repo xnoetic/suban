@@ -15,7 +15,7 @@ public sealed class Finder
     public sealed record Hit(string Book, string Name, string Volume, string Title, string Url, int[] Part, string Text, int[] Word);
     public sealed record InBook(string Id, string Name, int Count, IReadOnlyList<Hit> Hits);
 
-    internal sealed record Page(Book Book, Volume Volume, Rune[] Runes, string Letters, int[] At);
+    public sealed record Page(Book Book, Volume Volume, Rune[] Runes, string Letters, int[] At);
 
     // 只常驻检索需要的字串。码点、偏移表仅在命中或展开该卷批校时构造。
     private sealed record Entry(Book Book, Volume Volume, Lazy<string> Letters);
@@ -39,7 +39,7 @@ public sealed class Finder
     /// <summary>共享索引，计数前跳过读者看不见的书。</summary>
     public Finder Only(Func<string, bool> sees) => new(this, id => _sees(id) && sees(id));
 
-    internal Page ForVolume(Book book, Volume volume) => Read(book, volume, _scripts);
+    public Page ForVolume(Book book, Volume volume) => Read(book, volume, _scripts);
 
     private static Page Read(Book book, Volume volume, ScriptTables scripts)
     {

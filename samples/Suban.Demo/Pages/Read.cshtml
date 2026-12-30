@@ -16,6 +16,13 @@
     <script>@Html.Raw(Assets.ThemeScript)</script>
     <script type="module" src="@Assets.Js("reader")"></script>
     <partial name="Suban/_ReadingAssets" model="Model.ViewModel" />
+    <style>
+        .site { position: sticky; top: 0; z-index: 2; padding-top: env(safe-area-inset-top); background: var(--ground); --side: max(1.5rem, env(safe-area-inset-left), env(safe-area-inset-right), (100% - 84.5rem) / 2 + 1.5rem); }
+        .bar { display: flex; align-items: center; height: var(--bar); padding: 0 var(--side); }
+        .brand { display: flex; align-items: center; min-height: 2.75rem; margin-right: auto; font: 600 1.5rem/1 var(--serif); letter-spacing: 0.08em; text-decoration: none; white-space: nowrap; }
+        .open-toc { margin-inline-start: auto; }
+        @@media (min-width: 900px) { .site { --side: max(3rem, env(safe-area-inset-left), env(safe-area-inset-right), (100% - 84.5rem) / 2 + 3rem); } }
+    </style>
 </head>
 <body class="reading">
 <partial name="Suban/_Icons" />

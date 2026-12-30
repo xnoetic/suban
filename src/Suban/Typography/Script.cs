@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -37,7 +38,25 @@ public sealed partial class ScriptTables
 
     private ScriptTables(Table toHans, Table toHant) => (_toHans, _toHant) = (toHans, toHant);
 
+    private static readonly Lazy<ScriptTables> DefaultTables = new(LoadEmbeddedDefault);
+
     public static ScriptTables Empty { get; } = Load("", "");
+
+    /// <summary>载入素版内嵌的通用简繁对照基础词表，不依赖磁盘路径。</summary>
+    public static ScriptTables LoadDefault() => DefaultTables.Value;
+
+    private static ScriptTables LoadEmbeddedDefault()
+    {
+        var asm = typeof(ScriptTables).Assembly;
+        static string Read(Assembly a, string name)
+        {
+            using var stream = a.GetManifestResourceStream(name)
+                ?? throw new InvalidDataException($"素版程序集缺少内嵌简繁词表：{name}");
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+        return Load(Read(asm, "Suban.Glyphs.hant-hans.txt"), Read(asm, "Suban.Glyphs.hans-hant.txt"));
+    }
 
     public static ScriptTables Load(string toHansText, string toHantText) =>
         new(Table.Parse(toHansText), Table.Parse(toHantText));

@@ -15,14 +15,29 @@ namespace Suban;
 /// </summary>
 public sealed class AssetBundlerOptions
 {
+    /// <summary>宿主站点壳子 CSS，插入在素版 tokens.css 之后、read.css 之前（如灯下的 site.css）。</summary>
+    public List<string> ReaderShellCss { get; } = [];
+
+    /// <summary>宿主正文扩展 CSS，插入在 parallel.css 之后、figures.css 与 pager.css 之前（如灯下的 artifacts.css）。</summary>
+    public List<string> ReaderBeforeFiguresCss { get; } = [];
+
     /// <summary>宿主额外 CSS 文件，按顺序附在素版默认 reader CSS 之后。</summary>
     public List<string> ExtraReaderCss { get; } = [];
 
-    /// <summary>宿主额外 JS 入口模块，按顺序附在素版默认 reader JS 之后。</summary>
+    /// <summary>宿主站点壳子 JS，插入在 script.js 之后、read.js 之前（如灯下的 account.js）。</summary>
+    public List<string> ReaderShellJs { get; } = [];
+
+    /// <summary>宿主正文扩展 JS，插入在 math-render.js 之后、marks.js 之前（如灯下的 artifacts.js）。</summary>
+    public List<string> ReaderBeforeMarksJs { get; } = [];
+
+    /// <summary>宿主额外阅读页 JS 入口模块，插入在 inserts.js 之后、pager.js 之前。</summary>
     public List<string> ExtraReaderJs { get; } = [];
 
     /// <summary>额外的动态 import 重写规则（例如将 import('./ask.js') 指向宿主自定义 ask 包）。</summary>
     public List<(string From, string To)> ExtraReaderDynamicRewrites { get; } = [];
+
+    /// <summary>在素版构建默认 reader 包之前运行的回调（此时 wenkai 与 share-card 已就绪，可先注册 ask 等懒加载包并写入 ExtraReaderDynamicRewrites）。</summary>
+    public Action<AssetBundler, AssetBundlerOptions>? PreConfigure { get; set; }
 
     /// <summary>自定义构建回调，供宿主注册额外页型（如 catalog/home/bench/admin）的 CSS/JS 包。</summary>
     public Action<AssetBundler>? Configure { get; set; }
@@ -43,17 +58,19 @@ public sealed partial class AssetBundler
     private readonly string? _hostRoot;
     private readonly string? _subanDevRoot;
     private readonly Dictionary<string, Bundle> _byFile = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _cssFiles = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _cssUrls = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _inlineCss = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _jsFiles = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _jsUrls = new(StringComparer.Ordinal);
 
-    /// <summary>开放接口正文层样式：按显式规则清单从 site/read/annotations/figures/poetry/drama 抽取，单一真相源。</summary>
+    /// <summary>开放接口正文层样式：按显式规则清单从 tokens/read/annotations/figures/poetry/drama 抽取，单一真相源。</summary>
     public ReaderStyle OpenStyle { get; }
 
     /// <summary>内联到 &lt;head&gt; 的首屏明暗主题脚本。</summary>
     public string ThemeScript { get; }
 
-    /// <summary>自托管 KaTeX 样式与脚本带哈希地址。</summary>
+    /// <summary>自托管 KaTeX 样式与（含 mhchem 化学扩展合并后的）脚本带哈希地址。</summary>
     public string KatexCssUrl { get; }
     public string KatexJsUrl { get; }
     public string MhchemJsUrl { get; }
@@ -79,34 +96,44 @@ public sealed partial class AssetBundler
         ThemeScript = theme;
 
         KatexCssUrl = RegisterRawText("katex/katex-woff2.css", "katex", "css", "text/css; charset=utf-8", "/katex/katex-woff2.css");
-        KatexJsUrl = RegisterRawText("katex/katex.min.js", "katex", "js", "application/javascript; charset=utf-8", "/katex/katex.min.js");
+        KatexJsUrl = RegisterCombinedRawAsset(["katex/katex.min.js", "katex/mhchem.min.js"], "katex", "js", "application/javascript; charset=utf-8", "/katex/katex.min.js");
         MhchemJsUrl = RegisterRawText("katex/mhchem.min.js", "mhchem", "js", "application/javascript; charset=utf-8", "/katex/mhchem.min.js");
 
         // 字形分片索引单独缓存。阅读页用于注体，其余页面到分享时选楷体才载入。
         RegisterCss("wenkai", "fonts/wenkai.css");
-
-        // 默认 reader CSS 包（保持严格级联次序，叠加文学文体 poetry.css / drama.css 及宿主扩展）
-        string[] readerCss =
-        [
-            "site.css", "read.css", "annotations.css", "gloss.css", "enrichment.css",
-            "parallel.css", "figures.css", "poetry.css", "drama.css",
-            "marks.css", "share.css", "share-card.css", "pager.css",
-            .. options.ExtraReaderCss,
-        ];
-        RegisterCss("reader", readerCss);
 
         // 默认按需懒加载 share-card
         var shareCardUrl = RegisterJs("share-card", ["share-card.js"],
             dynamicRewrites: [("'/fonts/wenkai.css'", $"'{Css("wenkai")}'")],
             reExportFrom: "share-card.js");
 
-        // 默认 reader JS 包（零业务耦合：纯素版阅读器 + 宿主可选追加模块）
+        // 允许宿主先注册 ask / core.wasm 等辅助包，并将动态重写规则加入 options 再统一构建 reader 包
+        options.PreConfigure?.Invoke(this, options);
+
+        // 默认 reader CSS 包（保持严格级联次序：令牌 → 宿主壳子 → 阅读正文/批校 → 宿主扩展 → 图解/诗词/戏曲/划线/分享 → 翻页）
+        string[] readerCss =
+        [
+            "tokens.css",
+            .. options.ReaderShellCss,
+            "read.css", "annotations.css", "gloss.css", "enrichment.css", "parallel.css",
+            .. options.ReaderBeforeFiguresCss,
+            "figures.css", "poetry.css", "drama.css",
+            "marks.css", "share.css", "share-card.css", "pager.css",
+            .. options.ExtraReaderCss,
+        ];
+        RegisterCss("reader", readerCss);
+
+        // 默认 reader JS 包（零业务耦合：纯素版阅读器 + 宿主按顺序嵌入模块，pager.js 始终殿后）
         string[] readerJs =
         [
-            "script.js", "read.js", "reader-chrome.js", "reader-prefs.js",
-            "annotations.js", "enrichment.js", "math-render.js", "marks.js",
-            "sidenotes.js", "parallel.js", "inserts.js", "pager.js",
+            "script.js",
+            .. options.ReaderShellJs,
+            "read.js", "reader-chrome.js", "reader-prefs.js",
+            "annotations.js", "enrichment.js", "math-render.js",
+            .. options.ReaderBeforeMarksJs,
+            "marks.js", "sidenotes.js", "parallel.js", "inserts.js",
             .. options.ExtraReaderJs,
+            "pager.js",
         ];
         var rewrites = new List<(string From, string To)>
         {
@@ -116,10 +143,10 @@ public sealed partial class AssetBundler
         RegisterJs("reader", readerJs, dynamicRewrites: [.. rewrites]);
 
         // 基础壳子包
-        RegisterCss("base", "site.css");
-        RegisterJs("base", ["script.js"]);
+        RegisterCss("base", ["tokens.css", .. options.ReaderShellCss]);
+        RegisterJs("base", ["script.js", .. options.ReaderShellJs]);
 
-        // 允许宿主继续注册站点自己的业务包（如 catalog/books/bench/admin 等）
+        // 允许宿主继续注册站点自己的业务包（如 catalog/home/bench/admin 等）
         options.Configure?.Invoke(this);
 
         RefreshVersion();
@@ -142,6 +169,9 @@ public sealed partial class AssetBundler
         var data = PreCompressed.From(sb.ToString(), CompressionLevel.Optimal);
         var fileName = $"{name}.{data.Hash[..12]}.css";
         var url = $"/assets/{fileName}";
+        if (_cssFiles.TryGetValue(name, out var prevFile) && prevFile != fileName)
+            _byFile.Remove(prevFile);
+        _cssFiles[name] = fileName;
         _byFile[fileName] = new(url, "text/css; charset=utf-8", data);
         _cssUrls[name] = url;
         RefreshVersion();
@@ -189,6 +219,24 @@ public sealed partial class AssetBundler
         return url;
     }
 
+    public string RegisterCombinedRawAsset(string[] relativePaths, string stem, string ext, string contentType, string fallbackUrl, CompressionLevel level = CompressionLevel.Optimal)
+    {
+        var sb = new StringBuilder();
+        foreach (var rel in relativePaths)
+        {
+            if (!TryReadText(rel, out var text))
+                return fallbackUrl;
+            if (sb.Length > 0) sb.Append(";\n");
+            sb.Append(text);
+        }
+        var data = PreCompressed.From(sb.ToString(), level);
+        var fileName = $"{stem}.{data.Hash[..12]}.{ext}";
+        var url = $"/assets/{fileName}";
+        _byFile[fileName] = new(url, contentType, data);
+        RefreshVersion();
+        return url;
+    }
+
     private string RegisterRawText(string relativePath, string stem, string ext, string contentType, string fallbackUrl)
     {
         if (!TryReadText(relativePath, out var text))
@@ -206,19 +254,25 @@ public sealed partial class AssetBundler
         Version = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fp)))[..12];
     }
 
-    private const string Registry = "const __m = (window.__dengxiaModules ||= Object.create(null));\n";
+    public const string ModuleRegistryHeader = "const __m = (window.__dengxiaModules ||= Object.create(null));\n";
 
-    private string AddJs(string name, StringBuilder body)
+    public string AddJsBundle(string name, string content)
     {
-        var data = PreCompressed.From(body.ToString(), CompressionLevel.Optimal);
+        var data = PreCompressed.From(content, CompressionLevel.Optimal);
         var fileName = $"{name}.{data.Hash[..12]}.js";
         var url = $"/assets/{fileName}";
+        if (_jsFiles.TryGetValue(name, out var prevFile) && prevFile != fileName)
+            _byFile.Remove(prevFile);
+        _jsFiles[name] = fileName;
         _byFile[fileName] = new(url, "application/javascript; charset=utf-8", data);
         _jsUrls[name] = url;
+        RefreshVersion();
         return url;
     }
 
-    private IReadOnlyList<string>? AppendModules(
+    private string AddJs(string name, StringBuilder body) => AddJsBundle(name, body.ToString());
+
+    public IReadOnlyList<string>? AppendModules(
         StringBuilder sb,
         string name,
         IReadOnlyList<string> entries,
@@ -250,7 +304,7 @@ public sealed partial class AssetBundler
 
         foreach (var entry in entries) Visit(entry);
 
-        sb.Append(Registry);
+        sb.Append(ModuleRegistryHeader);
         IReadOnlyList<string>? found = null;
         var matched = new bool[dynamicRewrites.Length];
         foreach (var file in ordered)
@@ -291,7 +345,7 @@ public sealed partial class AssetBundler
         return found;
     }
 
-    private static (string Body, List<string> Exports) TransformModule(string file, string src)
+    public static (string Body, List<string> Exports) TransformModule(string file, string src)
     {
         var exports = new List<string>();
         var body = StaticImport().Replace(src, m =>
@@ -338,7 +392,7 @@ public sealed partial class AssetBundler
             }
         }
 
-        AppendBlocks("site.css", h =>
+        AppendBlocks("tokens.css", h =>
             h == ":root"
             || h.StartsWith("@media (prefers-color-scheme: dark)", StringComparison.Ordinal)
             || h == ":root[data-theme=\"light\"]"
@@ -524,7 +578,8 @@ public sealed partial class AssetBundler
             if (string.IsNullOrEmpty(root)) continue;
             var candidate = Path.GetFullPath(Path.Combine(root, norm));
             var fullRoot = Path.GetFullPath(root);
-            if (!candidate.StartsWith(fullRoot, StringComparison.Ordinal)) continue;
+            var rootPrefix = fullRoot.EndsWith(Path.DirectorySeparatorChar) ? fullRoot : fullRoot + Path.DirectorySeparatorChar;
+            if (!candidate.StartsWith(rootPrefix, StringComparison.Ordinal)) continue;
             if (!File.Exists(candidate)) continue;
             fullPath = candidate;
             if (candidate.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase))
@@ -549,6 +604,8 @@ public sealed partial class AssetBundler
         {
             var direct = Path.Combine(dir.FullName, "src", "Suban", "wwwroot");
             if (Directory.Exists(direct)) return direct;
+            var srcSubmodule = Path.Combine(dir.FullName, "src", "suban", "src", "Suban", "wwwroot");
+            if (Directory.Exists(srcSubmodule)) return srcSubmodule;
             var sibling = Path.Combine(dir.FullName, "suban", "src", "Suban", "wwwroot");
             if (Directory.Exists(sibling)) return sibling;
             var vendor = Path.Combine(dir.FullName, "vendor", "suban", "src", "Suban", "wwwroot");

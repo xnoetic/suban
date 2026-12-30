@@ -19,15 +19,15 @@
 
 ## 在宿主项目中引用
 
-推荐在宿主 `.csproj` 使用条件引用（本地有同级 `../suban` 时直连源码热联调，云端构建回退到锁定版本的 `vendor/suban` submodule）：
+推荐通过公开仓库 `git submodule`（如 `src/suban`）锁定版本，并支持可选本地源码覆盖联调：
 
 ```xml
 <Choose>
-  <When Condition="Exists('..\..\..\suban\src\Suban\Suban.csproj') and '$(UseSubmoduleSuban)' != 'true'">
-    <ProjectReference Include="..\..\..\suban\src\Suban\Suban.csproj" />
+  <When Condition="'$(SubanProject)' != '' and Exists('$(SubanProject)')">
+    <ProjectReference Include="$(SubanProject)" />
   </When>
   <Otherwise>
-    <ProjectReference Include="..\..\vendor\suban\src\Suban\Suban.csproj" />
+    <ProjectReference Include="..\suban\src\Suban\Suban.csproj" />
   </Otherwise>
 </Choose>
 ```

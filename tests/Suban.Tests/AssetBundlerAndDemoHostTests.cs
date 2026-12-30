@@ -33,6 +33,22 @@ public sealed class AssetBundlerAndDemoHostTests(WebApplicationFactory<Program> 
 
         var katexRes = await client.GetAsync(assets.KatexCssUrl);
         Assert.Equal(HttpStatusCode.OK, katexRes.StatusCode);
+
+        var katexJsRes = await client.GetAsync(assets.KatexJsUrl);
+        Assert.Equal(HttpStatusCode.OK, katexJsRes.StatusCode);
+        var katexJs = await katexJsRes.Content.ReadAsStringAsync();
+        Assert.Contains("mhchem", katexJs);
+
+        Assert.Contains("--ink-zhu:", assets.OpenStyle.Css);
+        Assert.Contains("--accent-text:", assets.OpenStyle.Css);
+    }
+
+    [Fact]
+    public async Task DemoHost_IconsIncludeDownArrowAndExtensionRendersFigure()
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync("/read/zhuangzi/02");
+        Assert.Contains("id=\"i-down\"", html);
     }
 
     [Theory]

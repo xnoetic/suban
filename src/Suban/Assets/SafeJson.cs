@@ -154,7 +154,7 @@ public sealed class PreCompressed
         await context.Response.Body.WriteAsync(payload, context.RequestAborted);
     }
 
-    internal static bool MatchesETag(Microsoft.Extensions.Primitives.StringValues ifNoneMatch, string etag)
+    public static bool MatchesETag(Microsoft.Extensions.Primitives.StringValues ifNoneMatch, string etag)
     {
         foreach (var raw in ifNoneMatch)
         {
@@ -169,7 +169,7 @@ public sealed class PreCompressed
         return false;
     }
 
-    internal static void AppendVary(IHeaderDictionary headers, string token)
+    public static void AppendVary(IHeaderDictionary headers, string token)
     {
         var existing = headers.Vary.ToString();
         if (existing.Contains(token, StringComparison.OrdinalIgnoreCase)) return;

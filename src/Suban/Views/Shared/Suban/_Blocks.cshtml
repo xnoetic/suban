@@ -320,7 +320,7 @@
                 }
             </figure>
             break;
-        case CustomBlock cb when reader is not null:
+        case CustomBlock cb:
             @Extensions.Render(cb, reader)
             break;
         case Case c:
@@ -351,7 +351,8 @@
         case Elision:
             <p class="elision" title="此处有删节">……</p>
             break;
-        case Figure:
+        case Figure f:
+            @Extensions.Render(f, reader)
             break;
     }
     if (standaloneFn is not null)
