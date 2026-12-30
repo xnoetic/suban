@@ -368,7 +368,9 @@ public sealed partial record ReaderView(
             if (!m.Success || !SpeaksForeign(m.Groups[1].Value, m.Groups[2].Value)) return null;
         }
         var speaker = m.Groups[1].Value.TrimEnd().TrimEnd(':', '：').TrimEnd().Replace("\u0301", "");
-        return NonDialogueSpeakers.Contains(speaker) ? null : m.Groups[1].Value;
+        // 「Unit 3:」「Step 1:」去掉编号再比。
+        var label = speaker.TrimEnd("0123456789".ToCharArray()).TrimEnd();
+        return NonDialogueSpeakers.Contains(speaker) || NonDialogueSpeakers.Contains(label) ? null : m.Groups[1].Value;
     }
 
     /// <summary>冒号后头一个字母就是外文。「电压：U = IR」是公式，要像句子才算说话。</summary>
@@ -703,18 +705,19 @@ public sealed partial record ReaderView(
     [GeneratedRegex($@"^((?:{LatinName}|[^，。；！？（）“”《》\s：:]{{1,12}})[：:]\s*)(.+)$", RegexOptions.Singleline)]
     private static partial Regex ModernWideDialogueLead();
 
-    [GeneratedRegex(@"^([-—–－]\s*)(?=[A-ZА-ЯЁ])(.+)$", RegexOptions.Singleline)]
+    // 「-COOH 基团」是化学式，「—Samuel Johnson」是引文署名，都不是说话。
+    [GeneratedRegex(@"^((?:[—–－]\s*|-\s+))(?=[A-ZА-ЯЁ])(.*[.!?…]['’""”»)]*\s*)$", RegexOptions.Singleline)]
     private static partial Regex ModernDashDialogue();
 
-    [GeneratedRegex(@"^(\d{1,2}[　\s]+)(?!(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\b)(?=[A-ZÀ-ÖА-ЯЁ])(.+)$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(\d{1,2}[　\s]+)(?!(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\b)(?=[A-ZÀ-ÖА-ЯЁ])([^=＝→⇌]+)$", RegexOptions.Singleline)]
     private static partial Regex ModernBareQuestionLead();
 
     // 例题的推导步骤。「证明：」「解：」常单独占一行，后面可以没有字。
     [GeneratedRegex(@"^((?:解|证明|證明|证|證|分析|答|解答|(?:解|证|證)法[一二三四五1-9]?)[：:])(.*)$", RegexOptions.Singleline)]
     private static partial Regex ModernStepLead();
 
-    // 外语单词表的一条：词　/音标/　释义
-    [GeneratedRegex(@"^(\*?[A-Za-z][A-Za-z .'’()\-]{0,40}[　\s]+)([/\[][^/\[\]\u3400-\u9fff]{1,48}[/\]].*)$", RegexOptions.Singleline)]
+    // 外语单词表的一条：词　/音标/　释义。方括号还用来标文献号和「[sic]」，后面接着词性、汉字或到此为止才算音标。
+    [GeneratedRegex(@"^(\*?[A-Za-z][A-Za-z .'’()\-]{0,40}[　\s]+)((?:/[^/\[\]\u3400-\u9fff]{1,48}/|\[[^/\[\]\u3400-\u9fff0-9]{1,48}\](?=[　\s]*(?:$|[\u3400-\u9fff（(]|[a-z]{1,5}\.))).*)$", RegexOptions.Singleline)]
     private static partial Regex ModernWordEntry();
 
     [GeneratedRegex("（[^（）]{1,24}）")]

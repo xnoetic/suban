@@ -56,7 +56,10 @@ public static partial class RubySyntax
         {
             var word = text.AsSpan(s, open - s);
             if (ForeignText.HasChineseOnlyHan(word)) continue;
-            if (Reads(word, reading)) return s;
+            if (!Reads(word, reading)) continue;
+            // 「主格（が）」「起点（から）」是在举助词的例；「木（き）」「空（から）」才是读音，单独一个汉字。
+            var particle = reading.Length == 1 || Particles.Contains(reading);
+            return particle && (word.Length > 1 || s > 0 && ForeignText.IsHan(text[s - 1])) ? -1 : s;
         }
         return -1;
     }
@@ -77,22 +80,27 @@ public static partial class RubySyntax
         return false;
     }
 
+    private static readonly HashSet<string> Particles =
+        ["から", "まで", "より", "だけ", "など", "ので", "のに", "ても", "でも", "では", "には", "とは", "ほど", "くらい", "しか", "ながら"];
+
     private static char Hiragana(char ch) => ch is >= '\u30A1' and <= '\u30F6' ? (char)(ch - 0x60) : ch;
 
-    /// <summary>拼音：有几个音节就注括号前几个汉字，「费祎（yī）」只注「祎」。至少要有一个声调，免得把英文释义当成拼音。</summary>
+    /// <summary>
+    /// 拼音：有几个音节就注括号前几个汉字，「费祎（yī）」只注「祎」。每个音节都要是汉语里有的，
+    /// 第一个音节要带声调，「咖啡馆（café）」「简历（résumé）」这样的外文释义才不会排到字上。
+    /// </summary>
     private static int PinyinBase(string text, int floor, int open, string reading)
     {
         var syllables = 0;
-        var tones = 0;
         foreach (var run in VowelRun().EnumerateMatches(reading))
         {
             var marked = 0;
             foreach (var ch in reading.AsSpan(run.Index, run.Length))
                 if (ToneVowels.Contains(ch)) marked++;
-            tones += marked;
+            if (syllables == 0 && marked == 0) return -1;
             syllables += Math.Max(1, marked);
         }
-        if (tones == 0 || open - floor < syllables) return -1;
+        if (syllables is 0 or > MaxBase || open - floor < syllables || !IsPinyin(reading, syllables)) return -1;
         var start = open;
         for (var i = 0; i < syllables; i++)
         {
@@ -105,6 +113,56 @@ public static partial class RubySyntax
     }
 
     private const string ToneVowels = "āáǎăàōóǒŏòēéěĕèīíǐĭìūúǔŭùǖǘǚǜ";
+
+    /// <summary>读音能不能恰好拆成这么多个汉语音节。</summary>
+    private static bool IsPinyin(ReadOnlySpan<char> reading, int syllables)
+    {
+        if (syllables == 0) return reading.IsEmpty;
+        Span<char> plain = stackalloc char[Math.Min(6, reading.Length)];
+        for (var i = 0; i < plain.Length; i++)
+        {
+            var tone = ToneVowels.IndexOf(reading[i]);
+            plain[i] = tone >= 0 ? "aoeiuü"[tone / 5] : reading[i] switch { 'ɑ' => 'a', 'ɡ' => 'g', var ch => ch };
+        }
+        var known = Syllables.GetAlternateLookup<ReadOnlySpan<char>>();
+        for (var length = plain.Length; length > 0; length--)
+        {
+            // 「么」只有轻声，带调的 mé 是外文。
+            if (!known.Contains(plain[..length]) || plain[..length] is "me" && ToneVowels.Contains(reading[1])) continue;
+            var rest = reading[length..];
+            if (!rest.IsEmpty && rest[0] is ' ' or '\'' or '’' or '-') rest = rest[1..];
+            if (IsPinyin(rest, syllables - 1)) return true;
+        }
+        return false;
+    }
+
+    // 声母后面列出能与它相拼的韵母；零声母写作「-」。
+    private static readonly HashSet<string> Syllables = [.. """
+        - a ai an ang ao e ei en eng er o ou
+        b a ai an ang ao ei en eng i ian iao ie in ing o u
+        p a ai an ang ao ei en eng i ian iao ie in ing o ou u
+        m a ai an ang ao e ei en eng i ian iao ie in ing iu o ou u
+        f a an ang ei en eng o ou u
+        d a ai an ang ao e ei en eng i ia ian iao ie ing iu ong ou u uan ui un uo
+        t a ai an ang ao e eng i ian iao ie ing ong ou u uan ui un uo
+        n a ai an ang ao e ei en eng i ian iang iao ie in ing iu ong ou u uan un uo ü üe
+        l a ai an ang ao e ei eng i ia ian iang iao ie in ing iu o ong ou u uan un uo ü üe
+        g a ai an ang ao e ei en eng ong ou u ua uai uan uang ui un uo
+        k a ai an ang ao e ei en eng ong ou u ua uai uan uang ui un uo
+        h a ai an ang ao e ei en eng ong ou u ua uai uan uang ui un uo
+        j i ia ian iang iao ie in ing iong iu u uan ue un
+        q i ia ian iang iao ie in ing iong iu u uan ue un
+        x i ia ian iang iao ie in ing iong iu u uan ue un
+        zh a ai an ang ao e ei en eng i ong ou u ua uai uan uang ui un uo
+        ch a ai an ang ao e en eng i ong ou u ua uai uan uang ui un uo
+        sh a ai an ang ao e ei en eng i ou u ua uai uan uang ui un uo
+        r an ang ao e en eng i ong ou u ua uan ui un uo
+        z a ai an ang ao e ei en eng i ong ou u uan ui un uo
+        c a ai an ang ao e en eng i ong ou u uan ui un uo
+        s a ai an ang ao e en eng i ong ou u uan ui un uo
+        y a an ang ao e i in ing o ong ou u uan ue un
+        w a ai an ang ei en eng o u
+        """.Split('\n').Select(line => line.Trim().Split(' ')).SelectMany(p => p[1..].Select(final => p[0] == "-" ? final : p[0] + final))];
 
     // 每次重复只吃一个字母：写成「字母串(分隔?字母串)*」遇上括号里的长英文会指数回溯。
     [GeneratedRegex(@"（([\u3041-\u309F\u30A1-\u30FA\u30FC]+|[a-zɑɡü" + ToneVowels + @"](?:[ '’\-]?[a-zɑɡü" + ToneVowels + @"])*)）")]
