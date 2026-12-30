@@ -216,6 +216,8 @@ public sealed record Gloss(IReadOnlyList<string> Paragraphs, string? Source = nu
 public sealed record Case(IReadOnlyList<string> Pillars, IReadOnlyList<string> Luck) : Block;
 public sealed record Table(IReadOnlyList<string[]> Rows) : Block;
 public sealed record Elision(int? MissingPage = null) : Block;
+/// <summary>现代教材中显式收束栏目框（如「探究与分享」「相关链接」「史料阅读」）的 Markdown 分隔线（---），不计入原文字数与检索。</summary>
+public sealed record Divider() : Block;
 /// <summary>嵌在正文里的图。</summary>
 public sealed record Figure(string Kind) : Block;
 /// <summary>诗节 / 词阕 / 楚辞章 / 赋联：保留行内折行，逐行参与 Rune 字位计数。</summary>

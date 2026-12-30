@@ -64,7 +64,25 @@ public sealed partial class ScriptTables
     public static ScriptTables FromDirectory(string dir) =>
         Load(File.ReadAllText(Path.Combine(dir, "hant-hans.txt")), File.ReadAllText(Path.Combine(dir, "hans-hant.txt")));
 
-    public string Convert(string text, string lang) => (lang == Script.Hans ? _toHans : _toHant).Apply(text);
+    public string Convert(string text, string lang)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        var table = lang == Script.Hans ? _toHans : _toHant;
+        if (!ContainsKana(text)) return table.Apply(text);
+        if (!text.Contains('\n')) return text;
+        var lines = text.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+            if (!ContainsKana(lines[i])) lines[i] = table.Apply(lines[i]);
+        return string.Join('\n', lines);
+    }
+
+    private static bool ContainsKana(string s)
+    {
+        foreach (var ch in s)
+            if ((ch >= '\u3040' && ch <= '\u30FF') || (ch >= '\u31F0' && ch <= '\u31FF'))
+                return true;
+        return false;
+    }
 
     /// <summary>生成简繁互通的检索文本：保留原词并附加另一字体（仅字形不同时），便于按简繁任意输入匹配。</summary>
     public string SearchText(Book book, params string?[] extra) =>

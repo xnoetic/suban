@@ -80,11 +80,27 @@
     int? activeBandLevel = null;
     string? activeBandKind = null;
     bool activeBandShortLab = false;
+    bool activeBandSinglePara = false;
+    bool activeBandAutoCloseThink = false;
     bool activeBandSawStructured = false;
 }
 @for (var bi = 0; bi < Model.Count; bi++)
 {
     var block = Model[bi];
+    if (block is Divider)
+    {
+        if (activeBandLevel is not null)
+        {
+            @Html.Raw("</section>")
+            activeBandLevel = null;
+            activeBandKind = null;
+            activeBandShortLab = false;
+            activeBandSinglePara = false;
+            activeBandAutoCloseThink = false;
+            activeBandSawStructured = false;
+        }
+        continue;
+    }
     var startingFnSection = activeFnSection is null && block is Heading fhc && reader?.FootnoteSectionAt(fhc.At) is { } startedSec ? startedSec : null;
     var rubric = isModern && activeFnSection is null && startingFnSection is null && block is Heading rh ? ReaderView.ClassifyModernRubric(rh) : null;
     var isAbsorbedCheck = activeFnSection is null && startingFnSection is null && reader is not null && reader.IsAbsorbedFootnoteBlock(block.At);
@@ -94,7 +110,9 @@
         var nextIsTbl = bi + 1 < Model.Count && Model[bi + 1] is Table;
         var prevIsTbl = bi > 0 && Model[bi - 1] is Table;
         var mpKind = ReaderView.ClassifyModernParagraph(bp.Text, nextIsTbl, prevIsTbl).Kind;
-        if (activeBandKind == "think" && mpKind is "plain" or "entry" or "fig-caption")
+        if (activeBandSinglePara)
+            closeBeforeProse = true;
+        else if (activeBandAutoCloseThink && mpKind is "plain" or "entry" or "fig-caption")
             closeBeforeProse = true;
         else if (activeBandKind == "lab" && activeBandShortLab && mpKind is "plain" or "entry")
             closeBeforeProse = true;
@@ -105,19 +123,29 @@
         activeBandLevel = null;
         activeBandKind = null;
         activeBandShortLab = false;
+        activeBandSinglePara = false;
+        activeBandAutoCloseThink = false;
         activeBandSawStructured = false;
     }
     if (rubric is not null && block is Heading rbh)
     {
         activeBandLevel = rbh.Level;
         activeBandKind = rubric.Kind;
-        activeBandShortLab = rubric.Kind == "lab" && !rbh.Text.Contains("探究") && !rbh.Text.Contains("实验活动") && !rbh.Text.Contains("實驗活動");
+        activeBandShortLab = rubric.Kind == "lab"
+            && (rbh.Text.StartsWith("实验", StringComparison.Ordinal) || rbh.Text.StartsWith("實驗", StringComparison.Ordinal))
+            && !rbh.Text.Contains("探究") && !rbh.Text.Contains("实验活动") && !rbh.Text.Contains("實驗活動");
+        activeBandSinglePara = rubric.Kind == "method"
+            && (rbh.Text.StartsWith("学习聚焦", StringComparison.Ordinal) || rbh.Text.StartsWith("學習聚焦", StringComparison.Ordinal)
+                || rbh.Text.StartsWith("学习目标", StringComparison.Ordinal) || rbh.Text.StartsWith("學習目標", StringComparison.Ordinal));
+        activeBandAutoCloseThink = rubric.Kind == "think"
+            && (rbh.Text.StartsWith("思考与讨论", StringComparison.Ordinal) || rbh.Text.StartsWith("思考與討論", StringComparison.Ordinal));
         activeBandSawStructured = false;
         @Html.Raw($"<section class=\"tb-band tb-{rubric.Kind}\">")
     }
     else if (activeBandLevel is not null && !isAbsorbedCheck)
     {
-        if (block is Table) activeBandSawStructured = true;
+        if (activeBandSinglePara && block is Paragraph) activeBandSawStructured = true;
+        else if (block is Table) activeBandSawStructured = true;
         else if (block is Paragraph sp && !MathSyntax.IsDisplayBlock(sp.Text))
         {
             var nextIsTbl = bi + 1 < Model.Count && Model[bi + 1] is Table;
@@ -173,6 +201,9 @@
                 }
                 break;
             }
+        case Verse v when isModern:
+            <p class="poem-modern" data-at="@v.At">@RenderText(v.Text, v.At, 0, allowInlineNotes: true)@RenderAttached(v.At)</p>
+            break;
         case Verse v when isNovel:
             <p class="poem" data-at="@v.At">@RenderText(v.Text, v.At, 0, allowInlineNotes: true)@RenderAttached(v.At)</p>
             break;
@@ -238,6 +269,12 @@
                         break;
                     case "item-titled":
                         <p class="item item-titled@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="lead">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "dialogue":
+                        <p class="dialogue@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="speaker">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "foreign":
+                        <p class="foreign@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)@RenderAttached(p.At)</p>
                         break;
                     case "entry":
                         <p class="entry@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="lead">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>

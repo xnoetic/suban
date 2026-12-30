@@ -41,6 +41,12 @@ export function shelve(book, off) {
 /** 读过的书，最近的在前。 */
 export const recent = () => Object.entries(all()).map(([book, p]) => ({ book, ...p })).sort((a, b) => b.when - a.when);
 
+/** 进度指向的章节地址是否还存在于书页当前的目录里。 */
+export function hasPlace(url, hrefs) {
+  const path = url?.split('#')[0];
+  return Boolean(path) && hrefs.some((href) => href?.split('#')[0] === path);
+}
+
 // 点「接着读」时另记下读到第几个字，翻页阅读打开后翻到那一页；滚动阅读照旧到那一节的开头。
 const MARK = 'dengxia:page-mark';
 /** 「接着读」的链接。 */

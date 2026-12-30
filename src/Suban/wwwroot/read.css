@@ -331,6 +331,23 @@ html[data-note-font="serif"] .text.novel p.poem {
 .text.modern .tb-band.tb-lab { --tb-accent: var(--ink-dai); --tb-tint: var(--tint-dai); }
 .text.modern .tb-band.tb-think { --tb-accent: var(--ink-qing); --tb-tint: var(--tint-qing); }
 .text.modern .tb-band.tb-method { --tb-accent: var(--ink-zi); --tb-tint: var(--tint-zi); }
+.text.modern .tb-band.tb-example {
+  --tb-accent: var(--ink-dai);
+  --tb-tint: var(--tint-dai);
+  background: color-mix(in oklch, var(--ground) 45%, var(--paper));
+}
+.text.modern .tb-band.tb-vocab {
+  --tb-accent: var(--ink-zhe);
+  --tb-tint: var(--tint-zhe);
+  background: color-mix(in oklch, var(--ground) 42%, var(--paper));
+}
+.text.modern .tb-band.tb-vocab > p {
+  text-indent: 0;
+  text-align: start;
+  line-height: 2.1;
+  letter-spacing: 0.04em;
+  word-spacing: 0.35em;
+}
 .text.modern .tb-band.tb-card {
   --tb-accent: var(--ink-zhe);
   --tb-tint: var(--tint-zhe);
@@ -421,6 +438,46 @@ html[data-note-font="serif"] .text.novel p.poem {
   color: var(--ink-2);
   text-align: end;
 }
+/* 现代教材内嵌古诗词、现代诗与歌词节段：保留行内换行、零缩进与素雅竖线 */
+.text.modern p.poem-modern {
+  margin: 1.05em 0 1.55em;
+  padding: 0.32em 0 0.32em 1.25em;
+  border-inline-start: 2px solid var(--paper-edge);
+  border-inline-start-color: color-mix(in oklch, var(--accent-text) 34%, var(--paper-edge));
+  font-family: var(--serif);
+  line-height: 2.02;
+  text-indent: 0;
+  text-align: start;
+  text-justify: auto;
+  white-space: pre-line;
+}
+/* 外语教材（英语/日语/俄语）正文与角色对话：去中文缩进与两端对齐缝隙，优先西文/IPA/西里尔重音清晰回退 */
+.text.modern p.foreign {
+  text-indent: 0;
+  text-align: start;
+  text-justify: auto;
+  hyphens: auto;
+  font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif);
+  line-height: 1.85;
+  margin-bottom: 1.15em;
+}
+.text.modern p.dialogue {
+  margin-bottom: 0.68em;
+  padding-inline-start: 1.1em;
+  border-inline-start: 1.5px solid var(--paper-edge);
+  text-indent: 0;
+  text-align: start;
+  text-justify: auto;
+  font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif);
+  line-height: 1.82;
+}
+.text.modern p.dialogue .speaker {
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", var(--sans);
+  font-weight: 600;
+  color: var(--accent-text);
+  margin-inline-end: 0.12em;
+}
+.text.modern p.dialogue:has(+ :not(.dialogue)) { margin-bottom: 1.4em; }
 .text.modern p.q-item {
   margin-bottom: 0.85em;
   padding-inline-start: 1.65em;
@@ -547,6 +604,7 @@ html[data-note-font="serif"] .text.novel p.poem {
 .text.modern table:not(.pair) {
   border-top: 1.5px solid var(--band-line);
   border-bottom: 1.5px solid var(--band-line);
+  font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif);
   font-size: 0.78em;
   line-height: 1.65;
   font-variant-numeric: tabular-nums;
@@ -657,6 +715,8 @@ html[data-note-font="serif"] .text.novel p.poem {
   .text.modern .tb-band { padding: 0.85em 0.95em 0.95em 1.05em; margin: 1.55em 0 1.75em; }
   .text.modern p.choice { padding-inline-start: 1.75em; text-indent: -1.75em; }
   .text.modern p.q-item { padding-inline-start: 1.45em; text-indent: -1.45em; }
+  .text.modern p.poem-modern { padding-inline-start: 0.95em; }
+  .text.modern p.dialogue { padding-inline-start: 0.85em; }
   .text.modern p:not(.math-block):not(.quote-cite) { text-align: start; }
   .text .fig { margin-block: 2.75rem 3.25rem; }
   .text .case { margin-block: 2.5rem; padding-block: 1.25rem; }

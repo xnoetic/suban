@@ -42,7 +42,7 @@ public static partial class TextFormat
         var at = 0;
         foreach (var b in blocks)
         {
-            if (b is Gloss or CommentaryGroup or Illustration or CustomBlock)
+            if (b is Gloss or CommentaryGroup or Illustration or CustomBlock or Divider)
             {
                 yield return b;
                 continue;
@@ -70,6 +70,7 @@ public static partial class TextFormat
 
     public static Block Classify(string chunk)
     {
+        if (chunk == "---") return new Divider();
         if (chunk == "……") return new Elision();
         // 卷内缺页和节选删节分开标明。页码属编校说明，不计入原文字数与检索。
         if (chunk.StartsWith("……〔", StringComparison.Ordinal) && chunk.EndsWith('〕')
