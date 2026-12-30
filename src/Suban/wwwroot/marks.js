@@ -26,7 +26,7 @@ function rawTextOf(el) {
 
 // display:none 的注家、收起的夹注与折叠的教材注释仍占用原书字位，只把看得到的字写入新划线。
 function isHiddenRaw(node) {
-  const layer = node.parentElement.closest('.inote-raw, .fnref-raw, .fn-def-block, .fn-section-body, [data-author]');
+  const layer = node.parentElement.closest('.inote-raw, .fnref-raw, .quote-raw, .fn-def-block, .fn-section-body, [data-author]');
   return layer && !hasBox(layer);
 }
 
@@ -170,7 +170,7 @@ function paint(fresh) {
     dot.dataset.ui = '1';
     dot.setAttribute('aria-label', '看这里的笔记');
     // 放在夹注、弹出注释或公式外面，藏在注里的旧笔记也能从手机上找到。
-    (last.closest('.inote, .fnref, .math') ?? last).after(dot);
+    (last.closest('.inote, .fnref, .math, ruby') ?? last).after(dot);
   }
   for (const [parts, kind] of [[asked, 'asked'], [cited, 'cited']]) {
     if (parts) wrap(parts, () => Object.assign(document.createElement('mark'), { className: kind }));
@@ -411,7 +411,7 @@ function pinAt(to, pin) {
   if (!block) return false;
   const { endContainer: node, endOffset } = last;
   let outer = null;
-  for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches('.inote, .vref, .xref, .text-link')) outer = el;
+  for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches('.inote, .vref, .xref, .text-link, ruby')) outer = el;
   const mark = node.parentElement.closest('mark');
   if (outer) outer.after(pin);
   else if (mark && node === mark.lastChild && endOffset === node.length) mark.after(pin);
@@ -866,7 +866,11 @@ function visibleCharsOf(b) {
   return entries;
 }
 
+/** 注在字上的读音不单独给手指命中，也不画选区：它比正文高出半行，算进来会把这一行截成两截。 */
+const isRubyReading = (node) => Boolean(node.parentElement?.closest('rt, rp'));
+
 function charRectOf(entry) {
+  if (isRubyReading(entry.node)) return null;
   const renderedMath = entry.node.parentElement?.closest?.('.math[data-rendered="1"]');
   if (renderedMath) {
     const mr = renderedMath.getBoundingClientRect();
@@ -972,7 +976,7 @@ function rectsOfSpan(firstRune, lastRune) {
     for (const node of rawTextNodes(b.el)) {
       const runes = [...node.data];
       const len = runes.length;
-      if (!isHiddenRaw(node) && cursor + len > selStart && cursor < selEnd) {
+      if (!isHiddenRaw(node) && !isRubyReading(node) && cursor + len > selStart && cursor < selEnd) {
         const fromRune = Math.max(0, selStart - cursor);
         const toRune = Math.min(len, selEnd - cursor);
         if (toRune > fromRune) {

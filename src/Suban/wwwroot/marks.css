@@ -7,6 +7,7 @@
 .text mark:is(.asked, .cited) { background: var(--mark-bg); cursor: auto; }
 .text mark mark { padding-bottom: 0; }
 .verse mark { padding-bottom: 0.42em; } /* 让开朱圈 */
+.text rt mark { padding-bottom: 0; background-image: none; } /* 线只画在正文字下，不再画到注音底下 */
 .dot { position: relative; width: 0.625rem; height: 0.625rem; margin: 0 0.125rem; padding: 0; border: 0; border-radius: 50%; background: var(--accent-text); vertical-align: super; cursor: pointer; }
 .dot::after { content: ""; position: absolute; inset: -1.0625rem; } /* 点小，手指碰得到的地方要大 */
 .page:has(.beside) .dot { display: none; }

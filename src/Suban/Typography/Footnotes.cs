@@ -329,13 +329,14 @@ public static partial class TextbookFootnotes
             if (sectionBlockIndices.Contains(i)) continue;
             var blk = blocks[i];
             if (blk.At < 0 || absorbedAts.Contains(blk.At)) continue;
-            if (blk is not (Paragraph or Note)) continue;
+            if (blk is not (Paragraph or Note or Verse or Stanza or DramaCue or DramaLine)) continue;
 
             var text = Library.PlainText(blk);
             if (string.IsNullOrEmpty(text)) continue;
 
             // 3a. 整段独立的旁注 / 提示 / 注释（括号或纯文本开头）
-            if (TryParseStandaloneSideNote(text, out var kind, out var displayMark, out var label, out var badge, out var body))
+            if (blk is Paragraph or Note
+                && TryParseStandaloneSideNote(text, out var kind, out var displayMark, out var label, out var badge, out var body))
             {
                 // 若以冒号结尾且紧接块级公式或表格（如 05-5 例 7 半角公式旁注），保留原位展开以免孤立下段公式
                 if ((body.EndsWith('：') || body.EndsWith(':'))
@@ -423,6 +424,12 @@ public static partial class TextbookFootnotes
 
         return new TextbookFootnoteResult(finalSpans, footnotes, finalAttached, standaloneByAt, absorbedAts, sections);
     }
+
+    /// <summary>独立成段的旁注、提示或带编号的脚注。</summary>
+    internal static bool LooksLikeNote(string text) =>
+        (LocalNumberedNote().IsMatch(text) && HasBalancedFullParens(text))
+        || BareLocalFootnote().IsMatch(text)
+        || TryParseStandaloneSideNote(text, out _, out _, out _, out _, out _);
 
     private static bool IsFootnoteHeading(string text)
     {
@@ -523,7 +530,7 @@ public static partial class TextbookFootnotes
                 if (h.Level <= 2) break;
                 continue;
             }
-            if (blk is not (Paragraph or Note or Verse)) continue;
+            if (blk is not (Paragraph or Note or Verse or Stanza or DramaCue or DramaLine)) continue;
             scanned++;
             if (blk is Paragraph p && MathSyntax.IsDisplayBlock(p.Text)) continue;
 
@@ -630,7 +637,7 @@ public static partial class TextbookFootnotes
             if (prev is Table or Illustration or CustomBlock or Figure or Case or Gloss or CommentaryGroup)
                 return null;
             if (prev.At < 0 || absorbedAts.Contains(prev.At)) continue;
-            if (prev is Paragraph or Verse or Note or Heading)
+            if (prev is Paragraph or Verse or Note or Heading or Stanza or DramaCue or DramaLine)
                 return prev;
             return null;
         }

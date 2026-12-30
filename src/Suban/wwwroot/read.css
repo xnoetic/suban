@@ -348,6 +348,10 @@ html[data-note-font="serif"] .text.novel p.poem {
   letter-spacing: 0.04em;
   word-spacing: 0.35em;
 }
+/* 词表里一个词不拆到两行；分隔的空格、顿号照原文留着，只退成次要的字色 */
+.text.modern p.vocab-list { text-justify: auto; }
+.text.modern .vocab-word { font-family: var(--kaiti); font-size: 1.04em; white-space: nowrap; }
+.text.modern .vocab-gap { color: var(--ink-2); }
 .text.modern .tb-band.tb-card {
   --tb-accent: var(--ink-zhe);
   --tb-tint: var(--tint-zhe);
@@ -451,6 +455,26 @@ html[data-note-font="serif"] .text.novel p.poem {
   text-justify: auto;
   white-space: pre-line;
 }
+/* 逐行写「> 」的引诗，续行的记号照样占原文字位，只是不给读者看 */
+.text .quote-raw { display: none; }
+/* 括号注音排到字上：括号与读音仍是原文，复制和划线都带着 */
+.text ruby { ruby-align: center; }
+.text rt {
+  font: 400 0.5em/1.1 var(--sans);
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+/* 例题的「解：」「证明：」推导步骤 */
+.text.modern p.step { margin-bottom: 0.72em; }
+.text.modern p.step .step-lead {
+  font-family: var(--sans);
+  font-size: 0.92em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent-text);
+  margin-inline-end: 0.2em;
+}
+.text.modern p.step:has(+ :not(.step, .math-block)) { margin-bottom: 1.2em; }
 /* 外语教材（英语/日语/俄语）正文与角色对话：去中文缩进与两端对齐缝隙，优先西文/IPA/西里尔重音清晰回退 */
 .text.modern p.foreign {
   text-indent: 0;
@@ -478,6 +502,16 @@ html[data-note-font="serif"] .text.novel p.poem {
   margin-inline-end: 0.12em;
 }
 .text.modern p.dialogue:has(+ :not(.dialogue)) { margin-bottom: 1.4em; }
+/* 外语单词表：词、音标、释义一条一段，折行缩进，不撑开两端 */
+.text.modern p.word {
+  margin-bottom: 0.32em;
+  padding-inline-start: 1.5em;
+  text-indent: -1.5em;
+  text-align: start;
+  line-height: 1.75;
+  font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif);
+}
+.text.modern p.word:has(+ :not(.word)) { margin-bottom: 1.4em; }
 .text.modern p.q-item {
   margin-bottom: 0.85em;
   padding-inline-start: 1.65em;
@@ -498,12 +532,17 @@ html[data-note-font="serif"] .text.novel p.poem {
 }
 .text.modern p.choice .choice-no {
   display: inline-block;
+  text-indent: 0;
   min-width: 1.75em;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", var(--sans);
   font-weight: 600;
   color: var(--accent-text);
 }
 .text.modern p.choice:has(+ :not(.choice)) { margin-bottom: 1.35em; }
+/* 整段外文的题干与选项跟外文正文同一副西文字体；日文用日文字形，俄文用带得住重音符的字体 */
+.text.modern p:is(.q-item, .choice):lang(en) { text-align: start; font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif); }
+.text.modern p:is(.foreign, .dialogue, .q-item, .choice):lang(ja) { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP", var(--serif); }
+.text.modern p:is(.foreign, .dialogue):lang(ru) { font-family: "Times New Roman", "PT Serif", "Noto Serif", Georgia, var(--serif); }
 /* 数学与化学公式（本地 KaTeX 零字位偏移渲染，与中文宋体光学对齐、行内标点紧贴、块级公式紧承上下文） */
 .math { position: relative; }
 .math[data-rendered="1"] > .math-raw {
@@ -616,6 +655,7 @@ html[data-note-font="serif"] .text.novel p.poem {
   border-inline-end: 1px solid color-mix(in oklch, var(--paper-edge) 55%, transparent);
   vertical-align: middle;
 }
+.text.modern td.compact { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .text.modern table:not(.pair) td:last-child { border-inline-end: 0; }
 .text.modern table:not(.pair) tr:last-child td { border-bottom: 0; }
 .text.modern table:not(.pair) tr:first-child td {
@@ -717,6 +757,7 @@ html[data-note-font="serif"] .text.novel p.poem {
   .text.modern p.q-item { padding-inline-start: 1.45em; text-indent: -1.45em; }
   .text.modern p.poem-modern { padding-inline-start: 0.95em; }
   .text.modern p.dialogue { padding-inline-start: 0.85em; }
+  .text.modern p.word { padding-inline-start: 1.1em; text-indent: -1.1em; }
   .text.modern p:not(.math-block):not(.quote-cite) { text-align: start; }
   .text .fig { margin-block: 2.75rem 3.25rem; }
   .text .case { margin-block: 2.5rem; padding-block: 1.25rem; }

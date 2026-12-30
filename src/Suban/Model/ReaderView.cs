@@ -187,38 +187,38 @@ public sealed partial record ReaderView(
         if (h.Level is 2 or 3)
         {
             var vocab = ModernVocabHeading().Match(text);
-            if (vocab.Success) return MakeRubric("vocab", vocab, text);
+            if (vocab.Success && !IsEnglishTitle(vocab)) return MakeRubric("vocab", vocab, text);
 
             var ex = ModernExampleHeading().Match(text);
-            if (ex.Success) return MakeRubric("example", ex, text);
+            if (ex.Success && !IsEnglishTitle(ex)) return MakeRubric("example", ex, text);
         }
 
         if (h.Level == 2)
         {
             var h2Lab = ModernH2LabHeading().Match(text);
-            if (h2Lab.Success) return MakeRubric("lab", h2Lab, text);
+            if (h2Lab.Success && !IsEnglishTitle(h2Lab)) return MakeRubric("lab", h2Lab, text);
 
             var h2Method = ModernH2MethodHeading().Match(text);
-            if (h2Method.Success) return MakeRubric("method", h2Method, text);
+            if (h2Method.Success && !IsEnglishTitle(h2Method)) return MakeRubric("method", h2Method, text);
 
             var endCard = ModernEndCardHeading().Match(text);
-            if (endCard.Success) return MakeRubric("card", endCard, text);
+            if (endCard.Success && !IsEnglishTitle(endCard)) return MakeRubric("card", endCard, text);
             return null;
         }
 
         if (h.Level < 3) return null;
 
         var m = ModernLabHeading().Match(text);
-        if (m.Success) return MakeRubric("lab", m, text);
+        if (m.Success && !IsEnglishTitle(m)) return MakeRubric("lab", m, text);
 
         m = ModernThinkHeading().Match(text);
-        if (m.Success) return MakeRubric("think", m, text);
+        if (m.Success && !IsEnglishTitle(m)) return MakeRubric("think", m, text);
 
         m = ModernMethodHeading().Match(text);
-        if (m.Success) return MakeRubric("method", m, text);
+        if (m.Success && !IsEnglishTitle(m)) return MakeRubric("method", m, text);
 
         m = ModernCardHeading().Match(text);
-        if (m.Success) return MakeRubric("card", m, text);
+        if (m.Success && !IsEnglishTitle(m)) return MakeRubric("card", m, text);
 
         return null;
     }
@@ -229,6 +229,11 @@ public sealed partial record ReaderView(
             return new(kind, m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
         return new(kind, "", "", full);
     }
+
+    /// <summary>「Vocabulary and grammar」「Culture shock」是一整个英文题目，不是「栏目名 + 题目」。</summary>
+    private static bool IsEnglishTitle(Match m) =>
+        m.Groups[3].Success && m.Groups[2].Value == " "
+        && char.IsAsciiLetter(m.Groups[1].Value[^1]) && char.IsAsciiLetter(m.Groups[3].Value[0]);
 
     /// <summary>
     /// 按语义识别现代教材/专著段落（表题、表注、安全注意、实验步骤子标、图注、选择题选项、编号条目、词目领起段），不增删任何字符，
@@ -261,6 +266,20 @@ public sealed partial record ReaderView(
         if (!nextIsTable && text.Length <= 64 && ModernQuoteCite().IsMatch(text))
             return new("quote-cite", "", 0, text);
 
+        var step = ModernStepLead().Match(text);
+        if (step.Success)
+        {
+            var lead = step.Groups[1].Value;
+            return new("step", lead, lead.EnumerateRunes().Count(), step.Groups[2].Value);
+        }
+
+        var word = ModernWordEntry().Match(text);
+        if (word.Success)
+        {
+            var lead = word.Groups[1].Value;
+            return new("word", lead, lead.EnumerateRunes().Count(), word.Groups[2].Value);
+        }
+
         var choice = ModernChoiceLead().Match(text);
         if (choice.Success)
         {
@@ -282,6 +301,14 @@ public sealed partial record ReaderView(
             return new("q-item", lead, lead.EnumerateRunes().Count(), taskItem.Groups[2].Value);
         }
 
+        // 「1 Listen and read.」题号后面没有点。「10 Hz 的声音」「12 June」开头的数字是正文。
+        var bare = ModernBareQuestionLead().Match(text);
+        if (bare.Success && ForeignText.IsDominant(text))
+        {
+            var lead = bare.Groups[1].Value;
+            return new("q-item", lead, lead.EnumerateRunes().Count(), bare.Groups[2].Value);
+        }
+
         var item = ModernItemLead().Match(text);
         if (item.Success)
         {
@@ -296,21 +323,8 @@ public sealed partial record ReaderView(
             return new("item", no, no.EnumerateRunes().Count(), rest);
         }
 
-        var dlg = ModernDialogueLead().Match(text);
-        if (dlg.Success)
-        {
-            var lead = dlg.Groups[1].Value;
-            var speakerTrim = lead.TrimEnd().TrimEnd(':', '：');
-            if (!NonDialogueSpeakers.Contains(speakerTrim))
-                return new("dialogue", lead, lead.EnumerateRunes().Count(), dlg.Groups[2].Value);
-        }
-
-        var kanaDlg = ModernKanaDialogueLead().Match(text);
-        if (kanaDlg.Success && ContainsForeignScript(kanaDlg.Groups[2].Value))
-        {
-            var lead = kanaDlg.Groups[1].Value;
-            return new("dialogue", lead, lead.EnumerateRunes().Count(), kanaDlg.Groups[2].Value);
-        }
+        if (DialogueLead(text) is { } speaker)
+            return new("dialogue", speaker, speaker.EnumerateRunes().Count(), text[speaker.Length..]);
 
         var spaceLead = ModernSpaceLead().Match(text);
         if (spaceLead.Success)
@@ -323,53 +337,95 @@ public sealed partial record ReaderView(
         if (colonLead.Success)
         {
             var lead = colonLead.Groups[1].Value;
-            if (!ProseIntroSuffixes.Any(s => lead.EndsWith(s, StringComparison.Ordinal))
+            // 冒号前带逗号的是一句完整的叙述（「一天早晨，他说：」），不是词目。
+            if (!lead.Contains('，')
+                && !ProseIntroSuffixes.Any(s => lead.EndsWith(s, StringComparison.Ordinal))
                 && !ProseIntroContains.Any(w => lead.Contains(w, StringComparison.Ordinal)))
             {
                 return new("entry", lead, lead.EnumerateRunes().Count(), colonLead.Groups[2].Value);
             }
         }
 
-        if (IsForeignDominant(text))
+        if (ForeignText.IsDominant(text))
             return new("foreign", "", 0, text);
 
         return new("plain", "", 0, text);
     }
+
+    /// <summary>
+    /// 外语对话的说话人（连同冒号）或破折号；不是对话则为 null。半角冒号后要有空格，
+    /// 全角冒号后面必须真是外文，「A：表示面积」这样的符号说明不算。
+    /// </summary>
+    private static string? DialogueLead(string text)
+    {
+        var dash = ModernDashDialogue().Match(text);
+        if (dash.Success) return ForeignText.IsDominant(text) ? dash.Groups[1].Value : null;
+
+        var m = ModernDialogueLead().Match(text);
+        if (!m.Success)
+        {
+            m = ModernWideDialogueLead().Match(text);
+            if (!m.Success || !SpeaksForeign(m.Groups[1].Value, m.Groups[2].Value)) return null;
+        }
+        var speaker = m.Groups[1].Value.TrimEnd().TrimEnd(':', '：').TrimEnd().Replace("\u0301", "");
+        return NonDialogueSpeakers.Contains(speaker) ? null : m.Groups[1].Value;
+    }
+
+    /// <summary>冒号后头一个字母就是外文。「电压：U = IR」是公式，要像句子才算说话。</summary>
+    private static bool SpeaksForeign(string speaker, string line)
+    {
+        foreach (var ch in line)
+        {
+            if (ForeignText.IsKana(ch) || ForeignText.IsCyrillic(ch)) return true;
+            if (ForeignText.IsHan(ch)) return ForeignText.HasKana(line) && !ForeignText.HasChineseOnlyHan(line);
+            if (ForeignText.IsLatin(ch))
+                return ForeignText.IsLatin(speaker[0]) ? LatinWord().IsMatch(line) : ForeignText.IsDominant(line) && LatinPhrase().IsMatch(line);
+        }
+        return false;
+    }
+
+    [GeneratedRegex(@"\b(?:OK|I|[A-Z][a-z]+|[a-z]{2,})\b")]
+    private static partial Regex LatinWord();
+
+    [GeneratedRegex(@"\b[A-Za-z']+ [a-z']{2,}\b")]
+    private static partial Regex LatinPhrase();
 
     private static readonly HashSet<string> NonDialogueSpeakers = new(StringComparer.OrdinalIgnoreCase)
     {
         "Note", "Notes", "Tip", "Tips", "Example", "Examples", "Language Goals", "Language Goal",
         "Grammar", "Grammar Focus", "Unit", "Module", "Topic", "Section", "Task", "Project",
         "Key", "Answer", "Answers", "http", "https",
+        "Title", "Subject", "From", "To", "Date", "Time", "Place", "Name", "Age", "Address", "Tel", "Phone",
+        "Email", "E-mail", "Price", "Survey", "Step",
+        "Образец", "Пример", "Например", "Модель", "Задание",
+        "例", "例句", "例词", "例詞", "例如", "注", "注意", "提示", "说明", "說明", "比较", "比較", "参考", "參考",
+        "替换词", "替換詞", "生词", "生詞", "词汇", "詞彙", "译文", "譯文", "读音", "讀音", "发音", "發音", "句型", "语法", "語法",
     };
 
-    private static bool ContainsForeignScript(string text)
+    /// <summary>
+    /// 把「读读写写」一类的词表拆成「词 + 分隔」，逐字拼回就是原文。
+    /// 只认三个以上、用空格或顿号隔开的短词，其余段落返回 null 照常排。
+    /// </summary>
+    public static IReadOnlyList<(string Word, string Gap)>? SplitVocabWords(string text)
     {
-        foreach (var ch in text)
+        var words = new List<(string Word, string Gap)>();
+        var at = 0;
+        while (at < text.Length)
         {
-            if ((ch >= '\u3040' && ch <= '\u30FF') || (ch >= '\u31F0' && ch <= '\u31FF') || (ch >= '\u0400' && ch <= '\u04FF'))
-                return true;
+            var end = text.AsSpan(at).IndexOfAny(VocabGaps);
+            end = end < 0 ? text.Length : at + end;
+            var next = end;
+            while (next < text.Length && VocabGaps.Contains(text[next])) next++;
+            var word = text[at..end];
+            var bare = VocabReading().Replace(word, "");
+            if (bare.Length is 0 or > 8 || !bare.All(c => ForeignText.IsHan(c) || char.IsSurrogate(c) || c is >= '①' and <= '⑳')) return null;
+            words.Add((word, text[end..next]));
+            at = next;
         }
-        return false;
+        return words.Count >= 3 ? words : null;
     }
 
-    private static bool IsForeignDominant(string text)
-    {
-        if (text.Contains("$$", StringComparison.Ordinal)) return false;
-        var foreign = 0;
-        var han = 0;
-        foreach (var ch in text)
-        {
-            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
-                || (ch >= '\u00C0' && ch <= '\u02AF')
-                || (ch >= '\u0400' && ch <= '\u04FF')
-                || (ch >= '\u3040' && ch <= '\u30FF'))
-                foreign++;
-            else if (ch >= '\u3400' && ch <= '\u9FFF')
-                han++;
-        }
-        return foreign >= 4 && foreign > han;
-    }
+    private static readonly System.Buffers.SearchValues<char> VocabGaps = System.Buffers.SearchValues.Create("　 、，\n\t。");
 
     private TocItem? Neighbour(int by) => Toc.ElementAtOrDefault(Toc.Index().First(x => x.Item.Current).Index + by);
 
@@ -588,34 +644,34 @@ public sealed partial record ReaderView(
     [GeneratedRegex(@"(?:(?:詞|词|詩|诗|歌|讚|赞|賦|赋|銘|铭|謠|谣|表|檄|詔|诏|書|书)[嘆歎叹讚赞詠咏吟題题弔吊云雲曰]{0,2}|正是)[：:]\s*$")]
     private static partial Regex NovelPoemLead();
 
-    [GeneratedRegex(@"^(?:练习与应用|練習與應用|复习与提高|複習與提高|复习参考题|複習參考題|课后活动|課後活動|探究与拓展|探究與拓展|单元测评|單元測評|思考探究|积累拓展|積累拓展|写作实践|寫作實踐|随堂练习|隨堂練習|回顾与思考|回顧與思考|动手动脑学物理|動手動腦學物理|自我检测|自我檢測|思考与练习|思考與練習|自我评价|自我評價|自我测试|自我測試|课外实践|課外實踐|拓展性课题|拓展性課題|复习题|複習題|单元小结|單元小結|小结|小結|练习|練習|习题|習題|Self Check|Review)(?:$|[\s　0-9\.：:])")]
+    [GeneratedRegex(@"^(?:练习与应用|練習與應用|复习与提高|[複復]習與提高|复习参考题|[複復]習參考題|课后活动|課後活動|探究与拓展|探究與拓展|单元测评|單元測評|思考探究|积累拓展|積累拓展|写作实践|寫作實踐|综合性学习|綜合性學習|随堂练习|隨堂練習|回顾与思考|回顧與思考|动手动脑学物理|動手動腦學物理|自我检测|自我檢測|思考与练习|思考與練習|自我评价|自我評價|自我测试|自我測試|拓展性课题|拓展性課題|复习题|[複復]習題|单元小结|單元小結|小结|小結|练习|練習|习题|習題|Self Check|Review)(?:$|[\s　0-9\.：:（①-⑳])")]
     private static partial Regex ModernExerciseHeading();
 
-    [GeneratedRegex(@"^((?:读读写写|讀讀寫寫|生词表|生詞表|词汇表|詞彙表|Words and Expressions(?: in Each Unit)?|Vocabulary(?: Index)?|Word Bank)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:读读写写|讀讀寫寫|生词表|生詞表|词汇表|詞[彙匯]表|Words and Expressions(?: in Each Unit)?|Vocabulary(?: Index)?|Word Bank)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernVocabHeading();
 
     [GeneratedRegex(@"^((?:例\s*\d+|例题(?:\s*\d+)?|例題(?:\s*\d+)?|Example\s*\d*))(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernExampleHeading();
 
-    [GeneratedRegex(@"^((?:实验活动\s*\d*|實驗活動\s*\d*|数学活动|數學活動|综合探究|綜合探究|实验与探究|實驗與探究|综合性学习|綜合性學習)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:实验活动\s*\d*|實驗活動\s*\d*|数学活动|數學活動|综合探究|綜合探究|实验与探究|實驗與探究|综合与实践|綜合與實踐|课外实践|課外實踐|课外探究|課外探究)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernH2LabHeading();
 
-    [GeneratedRegex(@"^((?:预习|預習|阅读提示|閱讀提示|写作指导|寫作指導|学习目标|學習目標|本节目标|本節目標|通过本节学习[，,]你将知道|通過本節學習[，,]你將知道|Grammar Focus|Language Goals|语法聚焦|語法聚焦|语法与表达|語法與表達|交际与表达|交際與表達|Pronunciation|语音|語音)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:预习|預習|阅读提示|閱讀提示|学习目标|學習目標|本节目标|本節目標|通过本节学习[，,]你将知道|通過本節學習[，,]你將知道|Grammar Focus|Language Goals|语法聚焦|語法聚焦|语法与表达|語法與表達|交际与表达|交際與表達|Pronunciation|语音|語音)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernH2MethodHeading();
 
-    [GeneratedRegex(@"^((?:知识拓展|知識拓展|阅读材料|閱讀材料|科学世界|科學世界|名著导读|名著導讀|补白|補白|文化窗|Culture|学到了什么|學到了什麼|学完本课题你应该知道|學完本課題你應該知道|读一读|讀一讀|小资料|小資料|课外阅读|課外閱讀|课外读|課外讀)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:知识拓展|知識拓展|阅读材料|閱讀材料|科学世界|科學世界|名著导读|名著導讀|写作指导|寫作指導|补白|補白|文化窗|Culture|学到了什么|學到了什麼|学完本课题你应该知道|學完本課題你應該知道|读一读|讀一讀|小资料|小資料|阅读与思考|閱讀與思考|信息技术应用|信息技術應用|作者简介|作者簡介|学习提示|學習提示|你知道吗|你知道嗎|课外阅读|課外閱讀|课外读|課外讀)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernEndCardHeading();
 
-    [GeneratedRegex(@"^(【?(?:实验活动\s*\d*|實驗活動\s*\d*|学生实验|學生實驗|演示实验|演示實驗|实验探究|實驗探究|进一步探究|進一步探究|实验与探究|實驗與探究|实验\s*[\d\-－]*|實驗\s*[\d\-－]*|演示|探究|想想做做|做一做|观察与思考|觀察與思考|资料分析|資料分析|数学活动|數學活動|技能训练|技能訓練|DIY)】?(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^(【?(?:实验活动\s*\d*|實驗活動\s*\d*|学生实验|學生實驗|演示实验|演示實驗|实验探究|實驗探究|进一步探究|進一步探究|实验与探究|實驗與探究|实验\s*[\d\-－]*|實驗\s*[\d\-－]*|演示|探究|想想做做|做一做|观察与思考|觀察與思考|资料分析|資料分析|数学活动|數學活動|综合与实践|綜合與實踐|综合探究|綜合探究|课外实践|課外實踐|课外探究|課外探究|活动|活動|DIY)】?(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernLabHeading();
 
-    [GeneratedRegex(@"^((?:思考与讨论|思考與討論|交流与讨论|交流與討論|交流讨论|交流討論|问题探讨|問題探討|问题思考|問題思考|想想议议|想想議議|想一想[，,、]?议一议|想一想[，,、]?議一議|想一想|议一议|議一議|观察与猜想|觀察與猜想|思与学|思與學|思考点|思考點|思考|学思之窗|學思之窗|问题探究|問題探究|探究与分享|探究與分享|阅读与思考|閱讀與思考|综合探究|綜合探究|活动|活動|归纳|歸納|讨论|討論|问题|問題)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:思考与讨论|思考與討論|交流与讨论|交流與討論|交流讨论|交流討論|问题探讨|問題探討|问题思考|問題思考|想想议议|想想議議|想一想[，,、]?议一议|想一想[，,、]?議一議|想一想|议一议|議一議|观察与猜想|觀察與猜想|思与学|思與學|思考点|思考點|思考|学思之窗|學思之窗|问题探究|問題探究|探究与分享|探究與分享|观察|觀察|归纳|歸納|讨论|討論|问题|問題)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernThinkHeading();
 
-    [GeneratedRegex(@"^((?:方法导引|方法導引|科学方法|科學方法|材料研读|材料研讀|学习聚焦|學習聚焦|预习|預習|阅读提示|閱讀提示|写作指导|寫作指導|学习目标|學習目標|本节目标|本節目標|通过本节学习[，,]你将知道|通過本節學習[，,]你將知道|Grammar Focus|Language Goals|语法聚焦|語法聚焦|语法与表达|語法與表達|交际与表达|交際與表達|Pronunciation|语音|語音)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:方法导引|方法導引|科学方法|科學方法|材料研读|材料研讀|学习聚焦|學習聚焦|技能训练|技能訓練|预习|預習|阅读提示|閱讀提示|学习目标|學習目標|本节目标|本節目標|通过本节学习[，,]你将知道|通過本節學習[，,]你將知道|Grammar Focus|Language Goals|语法聚焦|語法聚焦|语法与表达|語法與表達|交际与表达|交際與表達|Pronunciation|语音|語音)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernMethodHeading();
 
-    [GeneratedRegex(@"^((?:资料卡片|資料卡片|科学史话|科學史話|科学[·・.]技术[·・.]社会|科學[·・.]技術[·・.]社會|化学[·・.]技术[·・.]社会|化學[·・.]技術[·・.]社會|化学与职业|化學與職業|与生物学有关的职业|與生物學有關的職業|科学家的故事|科學家的故事|研究与实践|研究與實踐|信息搜索|科学视野|科學視野|科学世界|科學世界|STS|发展空间|發展空間|阅读材料|閱讀材料|阅读卡|閱讀卡|探究与发现|探究與發現|信息技术应用|信息技術應用|文献阅读|文獻閱讀|拓展视野|拓展視野|历史纵横|歷史縱橫|史料阅读|史料閱讀|学习拓展|學習拓展|相关史事|相關史事|人物扫描|人物掃描|知识拓展|知識拓展|知识链接|知識鏈接|学史崇德|學史崇德|学到了什么|學到了什麼|学完本课题你应该知道|學完本課題你應該知道|案例|自学窗|自學窗|阅读|閱讀|问题研究|問題研究|相关链接|相關鏈接|专家点评|專家點評|名词点击|名詞點擊|补白|補白|名著导读|名著導讀|作者简介|作者簡介|小资料|小資料|课外阅读|課外閱讀|课外读|課外讀|读一读|讀一讀|文化窗|Culture|学习提示|學習提示|提示|数据|數據)(?:（\d+）)?)(?:([：:\s　]+)(.+))?$")]
+    [GeneratedRegex(@"^((?:资料卡片|資料卡片|科学史话|科學史話|科学[·・.]技术[·・.]社会|科學[·・.]技術[·・.]社會|化学[·・.]技术[·・.]社会|化學[·・.]技術[·・.]社會|化学与职业|化學與職業|与生物学有关的职业|與生物學有關的職業|科学家的故事|科學家的故事|研究与实践|研究與實踐|信息搜索|科学视野|科學視野|科学世界|科學世界|STS|发展空间|發展空間|阅读材料|閱讀材料|阅读卡|閱讀卡|探究与发现|探究與發現|信息技术应用|信息技術應用|阅读与思考|閱讀與思考|你知道吗|你知道嗎|文献阅读|文獻閱讀|拓展视野|拓展視野|历史纵横|歷史縱橫|史料阅读|史料閱讀|学习拓展|學習拓展|相关史事|相關史事|人物扫描|人物掃描|知识拓展|知識拓展|知识链接|知識鏈接|学史崇德|學史崇德|学到了什么|學到了什麼|学完本课题你应该知道|學完本課題你應該知道|案例|自学窗|自學窗|阅读|閱讀|问题研究|問題研究|相关链接|相關鏈接|专家点评|專家點評|名词点击|名詞點擊|补白|補白|名著导读|名著導讀|写作指导|寫作指導|作者简介|作者簡介|小资料|小資料|课外阅读|課外閱讀|课外读|課外讀|读一读|讀一讀|文化窗|Culture|学习提示|學習提示|提示|数据|數據)(?:（\d+）|[①-⑳])?)(?:([：:\s　]+)(.+))?$")]
     private static partial Regex ModernCardHeading();
 
     [GeneratedRegex(@"^((?:注意|安全提示|特别提示|特別提示)[：:])(.+)$", RegexOptions.Singleline)]
@@ -639,11 +695,36 @@ public sealed partial record ReaderView(
     [GeneratedRegex(@"^(\d{1,2}[a-f][　\s]+)(?=[A-Za-z\u3400-\u9fff「『（“""])(.+)$", RegexOptions.Singleline)]
     private static partial Regex ModernTaskLead();
 
-    [GeneratedRegex(@"^([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9 .'\-]{0,18}:\s+)(.+)$", RegexOptions.Singleline)]
+    private const string LatinName = @"[A-Za-z\u00C0-\u024F\u0400-\u04FF][A-Za-z\u00C0-\u024F\u0400-\u04FF\u0301\u0300\u03080-9 .'’\-]{0,24}";
+
+    [GeneratedRegex($@"^({LatinName}:\s+)(.+)$", RegexOptions.Singleline)]
     private static partial Regex ModernDialogueLead();
 
-    [GeneratedRegex(@"^([^，。；！？（）“”《》\s：:]{1,12}[：:])(.+)$", RegexOptions.Singleline)]
-    private static partial Regex ModernKanaDialogueLead();
+    [GeneratedRegex($@"^((?:{LatinName}|[^，。；！？（）“”《》\s：:]{{1,12}})[：:]\s*)(.+)$", RegexOptions.Singleline)]
+    private static partial Regex ModernWideDialogueLead();
+
+    [GeneratedRegex(@"^([-—–－]\s*)(?=[A-ZА-ЯЁ])(.+)$", RegexOptions.Singleline)]
+    private static partial Regex ModernDashDialogue();
+
+    [GeneratedRegex(@"^(\d{1,2}[　\s]+)(?!(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\b)(?=[A-ZÀ-ÖА-ЯЁ])(.+)$", RegexOptions.Singleline)]
+    private static partial Regex ModernBareQuestionLead();
+
+    // 例题的推导步骤。「证明：」「解：」常单独占一行，后面可以没有字。
+    [GeneratedRegex(@"^((?:解|证明|證明|证|證|分析|答|解答|(?:解|证|證)法[一二三四五1-9]?)[：:])(.*)$", RegexOptions.Singleline)]
+    private static partial Regex ModernStepLead();
+
+    // 外语单词表的一条：词　/音标/　释义
+    [GeneratedRegex(@"^(\*?[A-Za-z][A-Za-z .'’()\-]{0,40}[　\s]+)([/\[][^/\[\]\u3400-\u9fff]{1,48}[/\]].*)$", RegexOptions.Singleline)]
+    private static partial Regex ModernWordEntry();
+
+    [GeneratedRegex("（[^（）]{1,24}）")]
+    private static partial Regex VocabReading();
+
+    /// <summary>词汇表里不该折行的短格：音标、词性、页码。</summary>
+    public static bool IsCompactCell(string cell) => cell.Length is > 0 and <= 32 && CompactCell().IsMatch(cell);
+
+    [GeneratedRegex(@"^(?:[/\[][^/\[\]\u3400-\u9fff]+[/\]]|(?:n|v|vt|vi|adj|adv|prep|pron|conj|num|art|int|aux|det|phr)\.(?:\s*[&/]\s*[a-z]+\.)*|[pP]\.?\s?\d{1,3}|（?\d{1,3}）?)$")]
+    private static partial Regex CompactCell();
 
     [GeneratedRegex(@"且[聽听看]下[文回]分解[。！!]?$")]
     private static partial Regex NovelChapterEnd();
