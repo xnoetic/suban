@@ -1,0 +1,161 @@
+/* 阅读页上读者自己加的东西：划线、笔记、工具条、问 AI。 */
+.page { position: relative; }
+
+/* 朱笔划线。新划的从头到尾画一遍 */
+.text mark { padding-bottom: 0.12em; color: inherit; background: linear-gradient(var(--accent-text), var(--accent-text)) 0 100% / 100% 2px no-repeat; cursor: pointer; transition: background-color 160ms; }
+.text mark.lit { background-color: var(--mark-bg); }
+.text mark:is(.asked, .cited) { background: var(--mark-bg); cursor: auto; }
+.text mark mark { padding-bottom: 0; }
+.verse mark { padding-bottom: 0.42em; } /* 让开朱圈 */
+.dot { position: relative; width: 0.625rem; height: 0.625rem; margin: 0 0.125rem; padding: 0; border: 0; border-radius: 50%; background: var(--accent-text); vertical-align: super; cursor: pointer; }
+.dot::after { content: ""; position: absolute; inset: -1.0625rem; } /* 点小，手指碰得到的地方要大 */
+.page:has(.beside) .dot { display: none; }
+
+.tools { position: absolute; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 1.5rem); padding: 0 0.375rem; border-radius: 6px; background: var(--ink); color: var(--bg); font: 1rem/1.5 var(--sans); white-space: nowrap; box-shadow: 0 8px 24px -10px var(--cast); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tools:not(.notice) { width: max-content; } /* 翻到后面几页，它离正文起点很远，不写宽度会被挤成一竖条 */
+.tools.notice { position: fixed; inset: auto auto calc(var(--tab) + max(1.25rem, env(safe-area-inset-bottom) - var(--tab))) 50%; translate: -50% 0; }
+.tools :is(button, span) { min-height: 2.75rem; padding: 0 0.875rem; border: 0; background: none; line-height: 2.75rem; }
+.tools span { white-space: normal; line-height: 1.5; padding-block: 0.625rem; }
+.tools button { display: grid; place-items: center; width: 2.75rem; padding: 0; cursor: pointer; transition: opacity 120ms var(--move); }
+@media (hover: hover) { .tools:not(.notice):has(button:hover) button:not(:hover) { opacity: 0.6; } }
+.tools button:active { opacity: 0.72; }
+.tools button:focus-visible { outline-color: var(--bg); outline-offset: -4px; }
+
+/* 触屏自绘选区高亮与首尾手柄：沿用正文选区淡朱/鎏金色与 44px 触控命中区 */
+.page > .touch-sel, .touch-sel { position: absolute; inset: 0; max-width: none; margin: 0; z-index: 2; pointer-events: none; }
+.touch-sel-boxes { position: absolute; inset: 0; pointer-events: none; }
+.touch-sel-box { position: absolute; border-radius: 2px; background: var(--mark-bg); background: color-mix(in oklch, var(--accent) 24%, transparent); pointer-events: none; }
+.touch-handle { position: absolute; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent-text); pointer-events: auto; touch-action: none; }
+.touch-handle::before { content: ""; position: absolute; left: 50%; width: 0.75rem; height: 0.75rem; margin-left: -0.375rem; border: 1.5px solid var(--paper); border-radius: 50%; background: var(--accent-text); box-shadow: 0 1px 4px var(--cast); transition: transform 120ms var(--move); }
+.touch-handle.is-start::before { top: -0.6875rem; }
+.touch-handle.is-end::before { bottom: -0.6875rem; }
+.touch-handle::after { content: ""; position: absolute; left: -1.375rem; width: 2.75rem; min-height: 2.75rem; }
+.touch-handle.is-start::after { top: -1.75rem; height: calc(100% + 1.75rem); }
+.touch-handle.is-end::after { bottom: -1.75rem; height: calc(100% + 1.75rem); }
+.touch-handle.is-dragging::before { transform: scale(1.25); }
+
+/* 笔记：一张签条，贴在纸的右边（--slip 定义在 site.css，明暗双主题兼容全版本 Safari） */
+.slip { position: absolute; z-index: 1; top: 0; left: var(--x); width: var(--w); padding: 0.625rem 0.875rem; background: var(--slip); box-shadow: 0 1px 2px var(--cast), 0 6px 14px -8px var(--cast); }
+.slip textarea { display: block; width: 100%; max-height: 22rem; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: 1.0625rem/1.65 var(--serif); resize: none; overflow: auto; scrollbar-width: thin; }
+/* 长的先露六整行，下面跟一个省略号；点进去再展开 */
+.beside .slip:not(:focus-within) textarea { max-height: calc(6 * 1.65 * 1.0625rem); overflow: hidden; }
+.beside .slip.more:not(:focus-within)::after { content: "……"; color: var(--ink-2); line-height: 1.4; }
+.slip:focus-within { z-index: 2; outline: 1px solid var(--accent-text); }
+.slip textarea::placeholder, .ask textarea::placeholder { color: var(--ink-2); opacity: 1; }
+.slip .slip-shut { margin: 0.25rem calc(-1 * var(--pad)) -0.625rem auto; }
+.beside .slip .slip-shut { display: none; }
+
+/* 问 AI 的入口：左下角。宽屏在案面上，目录给它让出一条；窄屏浮在纸上，往下读时让开 */
+.ask-dock { position: fixed; z-index: 2; left: var(--edge); bottom: calc(var(--tab) + max(1.5rem, env(safe-area-inset-bottom) - var(--tab))); display: grid; place-items: center; width: 3rem; height: 3rem; padding: 0; border: 1px solid var(--control-line); border-radius: 6px; background: var(--paper); cursor: pointer; transition: background-color 120ms var(--move), translate 200ms var(--move), opacity 200ms var(--move); }
+@media (hover: hover) { .ask-dock:hover { background: var(--hover); } }
+.ask-dock:active { background: var(--hover); }
+
+/* 问 AI：另一张纸，盖在目录上 */
+.ask { --in: 2rem; position: fixed; z-index: 4; inset: var(--bar) auto 0 0; display: flex; flex-direction: column; background: var(--paper); box-shadow: 0 0 0 1px var(--paper-edge), 0 10px 40px -12px var(--cast); }
+.ask-bar { flex: none; display: flex; align-items: center; padding: 0.375rem calc(var(--in) - 0.375rem) 0.375rem var(--in); border-bottom: 1px solid var(--paper-edge); }
+.ask-bar h2 { margin-inline-end: auto; font: 600 1.0625rem/1.5 var(--serif); white-space: nowrap; }
+.grip { display: none; }
+.talk { position: relative; flex: 1; min-height: 0; padding: 0.25rem var(--in) 1.5rem; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--grid-line) transparent; }
+.ask .plain { color: var(--ink-2); }
+.turn-asked { margin-top: 2rem; }
+.turn-asked:first-child { margin-top: 1rem; }
+.from { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font: 600 1.125rem/1.75 var(--serif); text-decoration: none; overflow-wrap: anywhere; }
+.from.seen { -webkit-line-clamp: 1; font-weight: 400; font-size: 1rem; color: var(--ink-2); }
+@media (hover: hover) { .from:hover { color: var(--accent-text); } }
+.mine { width: fit-content; max-width: 88%; margin: 0.75rem 0 0 auto; padding: 0.5rem 0.875rem; background: var(--hover); font-size: 1rem; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
+.answer { margin-top: 1.25rem; font: 1.125rem/1.95 var(--serif); overflow-wrap: anywhere; }
+.answer p + p { margin-top: 0.875rem; }
+.cite { color: var(--accent-text); text-decoration: none; }
+.cite:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.3em; }
+.answer :is(.problem, .waiting, .after), .talk > .problem { font: 0.9375rem/1.7 var(--sans); color: var(--ink-2); }
+.answer .after { display: flex; margin: 0.25rem 0 0 calc(-1 * var(--pad)); }
+.ask form { flex: none; display: flex; flex-direction: column; gap: 0.625rem; padding: 0.75rem var(--in) 1.25rem; border-top: 1px solid var(--paper-edge); }
+.ask.empty form { border-top: 0; padding-top: 0.5rem; }
+.ask .starts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ask .starts:empty { display: none; }
+.ask .starts .plain {
+  display: inline-flex; align-items: center; max-width: 100%; min-height: 2.25rem; padding: 0.375rem 0.75rem;
+  border: 1px solid var(--paper-edge); border-radius: 6px; background: var(--ground);
+  color: var(--ink); font: 0.9375rem/1.35 var(--sans); white-space: normal; text-align: start; text-decoration: none;
+  transition: background-color 120ms var(--move), border-color 120ms var(--move), color 120ms var(--move);
+}
+@media (hover: hover) {
+  .ask .starts .plain:hover { background: var(--hover); border-color: var(--control-line); color: var(--ink); }
+}
+.ask .starts .plain:active { background: var(--hover); border-color: var(--control-line); }
+.about { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; color: var(--ink-2); font-size: 0.875rem; line-height: 1.5; }
+.about span { flex: 1; min-width: 0; }
+.about.chosen span { padding-inline-start: 0.625rem; border-inline-start: 2px solid var(--accent-text); overflow: hidden; color: var(--ink); font: 1rem/1.6 var(--serif); text-overflow: ellipsis; white-space: nowrap; }
+.about .shut { --shut-size: 1.625rem; width: 2.25rem; height: 2.25rem; min-height: 2.25rem; margin-inline-end: -0.3125rem; }
+.about .shut .icon { width: 1.125rem; height: 1.125rem; }
+.ask .composer {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  border: 1.5px solid var(--control-line); border-radius: 6px;
+  background: var(--ground); box-shadow: 0 2px 10px -6px var(--cast); cursor: text;
+  transition: border-color 150ms var(--move), background-color 150ms var(--move), box-shadow 150ms var(--move);
+}
+@media (hover: hover) {
+  .ask .composer:hover { border-color: var(--ink); }
+}
+.ask .composer:focus-within { border-color: var(--accent-text); background: var(--paper); box-shadow: 0 0 0 3px var(--mark-bg); }
+.ask textarea { width: 100%; min-height: 3.25rem; max-height: 9rem; padding: 0.25rem 0; border: 0; outline: 0; background: none; color: inherit; font: 1.0625rem/1.55 var(--sans); resize: none; }
+.ask .small { color: var(--ink-2); font-size: 0.8125rem; line-height: 1.5; }
+
+@media (min-width: 1000px) and (max-width: 1150px) {
+  .ask { --in: 1.25rem; }
+}
+@media (min-width: 1000px) {
+  .reader:has(.ask-dock) .toc { height: calc(100vh - var(--bar) - 5.25rem); }
+  html[data-reader-chrome] .ask { top: var(--preview-top, 0px); }
+  html[data-reader-chrome] .reader:has(.ask-dock) .toc { height: calc(100vh - var(--preview-top, 0px) - 5.25rem); }
+}
+@media (max-width: 999px) {
+  .ask-dock { box-shadow: 0 8px 24px -10px var(--cast); }
+  .ask-dock.away:not(:focus-visible) { translate: 0 calc(100% + 2rem); opacity: 0; pointer-events: none; }
+  .ask { --top: calc(3.25rem + 1px); inset: auto 0 0; height: 62dvh; max-height: calc(100dvh - env(safe-area-inset-top) - 0.5rem); border-radius: 12px 12px 0 0; }
+  .ask.empty[data-level="half"] { height: auto; }
+  .ask[data-level="low"] { overflow: hidden; }
+  .ask[data-level="low"] :is(.talk, form) { visibility: hidden; }
+  .ask.empty .talk { display: none; }
+  .ask.empty form { border-top: 0; }
+  .ask[data-level="low"] { height: calc(var(--top) + env(safe-area-inset-bottom)); }
+  .ask[data-level="full"] { height: 100dvh; }
+  .ask-bar { position: relative; height: var(--top); padding: 0.375rem calc(var(--edge) - 0.375rem) 0 var(--edge); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+  /* 小横条画得小，整条顶栏都按得到、拖得动 */
+  .grip { position: absolute; inset: 0; display: block; padding: 0; border: 0; background: none; cursor: inherit; }
+  .grip::before { content: ""; position: absolute; top: 0.375rem; left: 50%; width: 2.25rem; height: 4px; margin-left: -1.125rem; border-radius: 2px; background: var(--control-line); opacity: 0.6; }
+  .grip:focus-visible { outline-offset: -4px; }
+  .ask-bar :is(h2, .plain) { position: relative; }
+  .ask-bar h2 { pointer-events: none; }
+  .talk { padding: 0 var(--edge) 1.25rem; }
+  .ask form { padding: 0.625rem var(--edge) max(0.875rem, env(safe-area-inset-bottom)); }
+  .ask .starts .plain { min-height: 2.75rem; }
+  .ask textarea { min-height: 2.75rem; }
+  .slip { border: 1px solid var(--paper-edge); }
+}
+@media (pointer: coarse) {
+  .ask .starts .plain { min-height: 2.75rem; }
+  .about .shut { --shut-size: 1.875rem; width: 2.75rem; height: 2.75rem; min-height: 2.75rem; margin-inline-end: -0.4375rem; }
+  .about .shut .icon { width: 1.25rem; height: 1.25rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fresh { animation: draw 420ms var(--move); }
+  @keyframes draw { from { background-size: 0 2px; } }
+  .tools { animation: appear 120ms var(--move); }
+  .slip { animation: appear 200ms var(--move); }
+  @keyframes appear { from { opacity: 0; } }
+  .ask { animation: slide-in 240ms var(--enter); }
+  @keyframes slide-in { from { transform: translateX(-100%); } }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: 0.45; } }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 999px) {
+  .ask:not(.dragging) { transition: height 240ms var(--move); }
+  @keyframes slide-in { from { transform: translateY(100%); } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-dock, .ask .composer, .ask .starts .plain, .touch-handle::before { transition: none; }
+  .touch-handle.is-dragging::before { transform: none; }
+}

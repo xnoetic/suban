@@ -1,0 +1,20 @@
+# AGENTS.md — 素版 / Suban
+
+## 定位与边界
+
+`xnoetic/suban` 是灯下（`dengxia`）与文脉（`wenmai`）共用的公共排版与阅读交互引擎（.NET 10 RCL，命名空间 `Suban`）。
+
+- **只放通用排版与阅读引擎**：文本解析、Rune 偏移模型、六类 `ReadingProfile`、简繁转换、批校/脚注/古注/白话/对照、零依赖 CSS/JS、霞鹜文楷与 KaTeX、`AssetBundler`、共享 Razor 视图与测试。
+- **严禁放入**：任何版权书稿或语料、Supabase 连接与业务表代码、账户/登录/分组逻辑、密钥、特定产品的专有业务组件（灯下排盘/3D 经脉留在 `dengxia`，文脉文学史/开屏/RAG 留在 `wenmai`，通过 `CustomBlock` + `IBlockExtensionRenderer` 与 `ReaderHostOptions` 挂接）。
+- **颜色规范**：全部样式只使用 `src/Suban/wwwroot/site.css` 的明暗 OKLCH 变量（明为朱批，暗为铜镜），新增任何样式须在明暗两套主题和桌面/手机端实测通过。
+- **零字符偏移铁律**：任何新增块类型或段落分类规则不得改变原文字符的 Rune 偏移；剥去 HTML 标签后须与 `TextFormat.PlainText` 逐字一致。
+
+## 验证（不依赖 GitHub CI）
+
+本仓库不建 GitHub Actions 工作流；所有构建与测试在提交推送前于本机或验证机跑完：
+
+```bash
+dotnet build Suban.slnx
+dotnet test Suban.slnx
+node --test tests/Suban.Tests/js/*.test.mjs
+```

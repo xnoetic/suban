@@ -1,0 +1,62 @@
+/* 附在原文旁的三样东西共用一套样子：白话释义、历代古注的折叠行，和收着出处的小开关（.origin）。
+   阅读页与缘起页都用。没有底色和红字，靠细线、黑体和留白与原文分开。 */
+:root {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");
+}
+:is(.text, .sample-text) :is(.gloss, .commentaries) {
+  margin: 1rem 0 2.25rem;
+  border-block: 1px solid var(--paper-edge);
+  font: 1rem/1.9 var(--sans);
+  color: var(--ink);
+}
+:is(.text, .sample-text) .gloss:not(.layer-hidden) + .commentaries { margin-top: -2.25rem; border-top: 0; }
+
+:is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary {
+  display: flex; align-items: center; gap: 0.5rem;
+  min-height: 2.75rem;
+  font: 400 0.875rem/1.4 var(--sans); color: var(--ink-2);
+  list-style: none; cursor: pointer; user-select: none;
+  transition: color 140ms var(--move);
+}
+:is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary::-webkit-details-marker { display: none; }
+:is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary::after {
+  content: ""; flex: none; width: 1rem; height: 1rem; margin-inline-start: -0.25rem;
+  background: currentColor;
+  -webkit-mask: var(--chevron) center / contain no-repeat; mask: var(--chevron) center / contain no-repeat;
+  transition: rotate 220ms var(--move);
+}
+:is(.text, .sample-text) :is(.gloss, .commentaries, .origin)[open] > summary::after { rotate: 180deg; }
+@media (hover: hover) {
+  :is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary:hover { color: var(--ink); }
+}
+.fold-label { font-weight: 600; color: var(--ink); }
+
+:is(.text, .sample-text) .gloss-body { padding-bottom: 0.5rem; }
+:is(.text, .sample-text) .gloss-body > p {
+  margin-bottom: 0.75em; white-space: pre-line;
+  text-align: start; text-wrap: pretty; text-autospace: normal; line-break: strict;
+  color: color-mix(in oklch, var(--ink) 88%, var(--paper));
+}
+:is(.text, .sample-text) .gloss-body > p:last-child { margin-bottom: 0.5rem; }
+
+/* 出处：平时一行，点开才见全文 */
+:is(.text, .sample-text) .origin > summary { width: fit-content; min-height: 2.25rem; font-size: 0.8125rem; }
+:is(.text, .sample-text) .origin > p,
+:is(.text, .sample-text) .origin dd {
+  margin: 0; font: 400 0.875rem/1.75 var(--sans); color: var(--ink-2);
+  text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+:is(.text, .sample-text) .origin > :last-child:not(summary) { padding-bottom: 0.75rem; }
+.origin dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.125rem 1rem; margin: 0; }
+.origin dt { font: 400 0.875rem/1.75 var(--sans); color: var(--ink-2); }
+:is(.text, .sample-text) .origin dd { color: var(--ink); }
+@media (pointer: coarse) {
+  :is(.text, .sample-text) .origin > summary { min-height: 2.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary,
+  :is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary::after { transition: none; }
+}
+@media (forced-colors: active) {
+  :is(.text, .sample-text) :is(.gloss, .commentaries, .origin) > summary::after { forced-color-adjust: none; background: CanvasText; }
+}

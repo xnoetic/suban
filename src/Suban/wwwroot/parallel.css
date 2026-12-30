@@ -1,0 +1,701 @@
+/* 方案甲：经传对卷 — 灯下排版引擎对照阅读样式。
+   全部颜色取自 site.css 明（朱批）/ 暗（铜镜）变量，不写死色值，禁用 light-dark()。 */
+
+/* 页头「对照」与篇题「对照阅读」入口 */
+.open-parallel[aria-pressed="true"] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.page-head .parallel-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 0.9375rem/1.8 var(--sans);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--control-line);
+  cursor: pointer;
+  transition: color 140ms var(--move);
+}
+.page-head .parallel-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0 -0.5rem;
+}
+@media (hover: hover) {
+  .page-head .parallel-toggle:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+}
+.page-head .parallel-toggle[aria-pressed="true"] {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration-color: var(--accent-text);
+}
+
+/* 净读态隐藏对照入口与已展开的对照视图辅助元素 */
+html[data-pure="1"] .page-head .parallel-toggle,
+html[data-pure="1"] .open-parallel {
+  display: none;
+}
+
+/* 原文侧句级联动（CSS Custom Highlight API，零 DOM 侵入、零字符偏移） */
+::highlight(parallel-lit) {
+  background-color: var(--mark-bg);
+}
+::highlight(parallel-lock) {
+  background-color: color-mix(in oklch, var(--accent) 18%, transparent);
+}
+
+/* ==== 1. 进入对照模式后的桌面整页布局（案面拓宽大纸 + 目录退为抽屉） ==== */
+@media (min-width: 1000px) {
+  html[data-parallel="on"] .reader {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--edge);
+  }
+  html[data-parallel="on"] .incense,
+  html[data-parallel="on"] .incense-handle {
+    display: none;
+  }
+  /* 对照和翻页阅读都不留左侧的固定目录，由顶栏的目录图示唤出抽屉 */
+  html:is([data-parallel="on"], [data-flow="page"]) .open-toc {
+    display: grid;
+    margin-inline-start: auto;
+  }
+  html:is([data-parallel="on"], [data-flow="page"]) .open-toc + :is(.open-parallel, .open-layers, .open-flow, .open-prefs, .who) {
+    margin-inline-start: 0;
+  }
+  html:is([data-parallel="on"], [data-flow="page"]) .toc-bar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    align-items: center;
+    justify-content: flex-end;
+    height: var(--bar);
+    background: var(--paper);
+  }
+  html:is([data-parallel="on"], [data-flow="page"]) .toc {
+    display: none;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(24rem, 100vw);
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0 1.75rem 3rem;
+    border: 0;
+    border-inline-end: 1px solid var(--paper-edge);
+    background: var(--paper);
+    box-shadow: 12px 0 36px -18px var(--cast);
+    z-index: 20;
+    overflow: hidden auto;
+  }
+  html:is([data-parallel="on"], [data-flow="page"]) .toc.open {
+    display: block;
+  }
+  @supports selector(:popover-open) {
+    html:is([data-parallel="on"], [data-flow="page"]) .toc:popover-open {
+      display: block;
+    }
+  }
+  html[data-parallel="on"] .page {
+    max-width: 80rem;
+    width: 100%;
+    margin-inline: auto;
+    padding: clamp(3rem, 7vh, 5.25rem) clamp(2rem, 4.5vw, 4.5rem) 6rem;
+  }
+}
+
+html[data-parallel="on"] .page > .text,
+html[data-parallel="on"] .page > .par-head {
+  max-width: none;
+}
+html[data-parallel="on"] .page > .page-head,
+html[data-parallel="on"] .page > .variants,
+html[data-parallel="on"] .page > .turn,
+html[data-parallel="on"] .page > .work-report {
+  max-width: none;
+}
+html[data-parallel="on"] .page-head {
+  margin-bottom: clamp(1.5rem, 4vh, 2.5rem);
+}
+
+/* 当白话以对照轨呈现时，隐去原位折叠白话块与重复的白话展开按钮，退出对照自动恢复 */
+html[data-parallel="on"] .text details.gloss.par-folded-gloss,
+html[data-parallel-gloss="1"] .page-head .gloss-toggle {
+  display: none !important;
+}
+
+/* ==== 2. 纸内吸顶对照条（桌面双栏列头 + 轻工具 / 手机三态切换） ==== */
+.par-head {
+  position: sticky;
+  top: var(--preview-top, 0px);
+  z-index: 10;
+  margin-bottom: 2rem;
+  border-top: 1px solid var(--paper-edge);
+  border-bottom: 1px solid var(--paper-edge);
+  background: var(--paper);
+  background: color-mix(in oklch, var(--paper) 94%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+html:not([data-reader-chrome]) .par-head {
+  top: calc(var(--bar) + env(safe-area-inset-top));
+}
+
+.par-col-bar {
+  display: grid;
+  grid-template-columns: var(--par-left, 44fr) 1px var(--par-right, 56fr);
+  gap: 0 clamp(1.25rem, 2.8vw, 2.75rem);
+  align-items: center;
+  min-height: 3.125rem;
+}
+
+.par-col-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.4375rem 0;
+}
+.par-col-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.par-col-title strong {
+  font: 600 0.9375rem/1.3 var(--sans);
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.par-col-title span {
+  font: 400 0.8125rem/1.3 var(--sans);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.par-col-spine {
+  width: 1px;
+  height: 1.25rem;
+  background: var(--paper-edge);
+}
+
+.par-col-bar.is-swapped .par-head-primary { order: 3; }
+.par-col-bar.is-swapped .par-col-spine { order: 2; }
+.par-col-bar.is-swapped .par-head-secondary { order: 1; }
+
+/* 多对照轨选择器（当一卷含多份 parallel/*.md 或同时含白话与外译时出现） */
+.par-tracks {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 6px;
+  background: var(--ground);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.par-tracks::-webkit-scrollbar { display: none; }
+.par-tracks button {
+  flex: none;
+  min-height: 2rem;
+  padding: 0.125rem 0.5625rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 0.8125rem/1.3 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms var(--move), background-color 140ms var(--move);
+}
+.par-tracks button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--cast), inset 0 0 0 1px var(--paper-edge);
+}
+@media (hover: hover) {
+  .par-tracks button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+}
+
+.par-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: none;
+}
+.par-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.125rem;
+  padding: 0 0.5625rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 0.8125rem/1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms var(--move), border-color 140ms var(--move), background-color 140ms var(--move);
+}
+.par-tool-btn[aria-pressed="true"] {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+  border-color: color-mix(in oklch, var(--accent-text) 48%, transparent);
+  background: var(--mark-bg);
+}
+@media (hover: hover) {
+  .par-tool-btn:hover { color: var(--ink); border-color: var(--control-line); }
+  .par-tool-btn[aria-pressed="true"]:hover { color: var(--accent-text); }
+}
+
+/* 手机端对照模式切换栏（桌面隐藏） */
+.par-mobile-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+}
+.par-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 6px;
+  background: var(--ground);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.par-seg::-webkit-scrollbar { display: none; }
+.par-seg button[hidden] { display: none; }
+.par-seg button {
+  flex: none;
+  min-height: 2.25rem;
+  padding: 0.125rem 0.5625rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 0.8125rem/1.3 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.par-seg button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--cast), inset 0 0 0 1px var(--paper-edge);
+}
+
+/* ==== 3. 经传对卷双栏行（桌面自适应光学配比 + 单条精确中缝线） ==== */
+.text[data-par-profile="classical-modern"] {
+  --par-left-size: clamp(1.125rem, calc(var(--size) * 0.88), 1.5rem);
+  --par-left-leading: var(--leading);
+  --par-right-size: clamp(0.9375rem, calc(var(--size) * 0.72), 1.125rem);
+  --par-right-leading: 1.88;
+}
+.text[data-par-profile="en-zh"] {
+  --par-left-size: clamp(1.03125rem, calc(var(--size) * 0.78), 1.25rem);
+  --par-left-leading: 1.78;
+  --par-right-size: clamp(1rem, calc(var(--size) * 0.78), 1.25rem);
+  --par-right-leading: 1.98;
+}
+.text[data-par-profile="equal"] {
+  --par-left-size: clamp(1.0625rem, calc(var(--size) * 0.82), 1.375rem);
+  --par-left-leading: 2.02;
+  --par-right-size: clamp(1.03125rem, calc(var(--size) * 0.80), 1.3125rem);
+  --par-right-leading: 2.0;
+}
+
+/* 跨双栏的章节标题与图解/古注等非配对块 */
+.text.is-parallel > :is(h2, h3, h4, .commentaries, .artifact, .fig, .case, .elision, .fn-section, table) {
+  max-width: none;
+}
+.text.is-parallel > h2 {
+  margin-top: 2.25em;
+}
+.text.is-parallel > h2:first-child,
+.text.is-parallel > .par-row:first-child {
+  margin-top: 0;
+}
+
+.par-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--par-left, 44fr) 1px var(--par-right, 56fr);
+  gap: 0 clamp(1.25rem, 2.8vw, 2.75rem);
+  align-items: stretch;
+}
+
+.par-spine {
+  position: relative;
+  width: 1px;
+  background: var(--paper-edge);
+}
+.par-pivot {
+  position: absolute;
+  top: 0.35rem;
+  left: 50%;
+  translate: -50% 0;
+  padding: 0.125rem 0.25rem;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 500 0.6875rem/1.2 var(--sans);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  transition: color 140ms var(--move);
+}
+.par-row.is-active .par-pivot {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.par-primary,
+.par-secondary {
+  min-width: 0;
+  padding-bottom: clamp(1.5rem, 3.2vh, 2.375rem);
+}
+.par-row:last-child .par-primary,
+.par-row:last-child .par-secondary,
+.par-row:has(+ :is(h2, h3, .commentaries, .artifact)) .par-primary,
+.par-row:has(+ :is(h2, h3, .commentaries, .artifact)) .par-secondary {
+  padding-bottom: 1.25rem;
+}
+
+/* 原文侧保持零字位偏移与精细对齐 */
+.par-primary {
+  font-size: var(--par-left-size);
+  line-height: var(--par-left-leading);
+  color: var(--ink);
+}
+.par-primary > p,
+.par-primary > [data-at] {
+  margin-bottom: 1em;
+  text-align-last: start;
+}
+.par-primary > :last-child {
+  margin-bottom: 0;
+}
+/* 整节对读时留在原位的小标题、图解、古注与表格：收进左栏宽度，不越过中缝 */
+.par-primary > * {
+  max-width: 100%;
+}
+.par-primary > :is(h2, h3, h4) {
+  margin-top: 1.75em;
+}
+.par-primary > :is(.artifact, .fig, .commentaries, table) {
+  min-width: 0;
+  overflow-x: auto;
+}
+.text[data-par-source="en"] .par-primary {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", var(--serif);
+}
+.text[data-par-source="en"] .par-primary > p {
+  text-align: left;
+  text-justify: auto;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+
+/* 译文 / 白话侧 */
+.par-secondary {
+  font-size: var(--par-right-size);
+  line-height: var(--par-right-leading);
+  color: var(--ink-2);
+  color: color-mix(in oklch, var(--ink) 86%, var(--paper));
+  pointer-events: auto;
+}
+.par-secondary[data-par-style="sans"] {
+  font-family: var(--sans);
+  text-align: start;
+  text-justify: auto;
+}
+.par-secondary[data-par-style="serif"] {
+  font-family: var(--serif);
+  text-align: justify;
+  text-align-last: start;
+}
+.par-secondary[data-par-style="en"] {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", var(--serif);
+  text-align: left;
+  text-justify: auto;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+.par-secondary p {
+  margin-bottom: 0.9em;
+  white-space: pre-line;
+  text-align: inherit;
+  text-justify: auto;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+.par-secondary p:last-child {
+  margin-bottom: 0;
+}
+
+/* 左右互换 */
+.text.is-swapped .par-primary { order: 3; }
+.text.is-swapped .par-spine { order: 2; }
+.text.is-swapped .par-secondary { order: 1; }
+
+/* 译文侧句级联动与悬停 */
+.par-sent {
+  border-radius: 3px;
+  padding: 0.04em 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: pointer;
+  transition: background-color 140ms var(--move), color 140ms var(--move);
+}
+.par-sent.is-lit {
+  background: var(--mark-bg);
+  color: var(--ink);
+}
+.par-sent.is-locked {
+  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  color: var(--ink);
+  box-shadow: inset 0 -1.5px 0 color-mix(in oklch, var(--accent-text) 52%, transparent);
+}
+
+/* 译文遮罩自测（轻柔纸雾遮隐，悬停预窥、点击锁定揭晓） */
+.text.is-masked .par-maskable {
+  color: transparent !important;
+  background: color-mix(in oklch, var(--ink) 6.5%, transparent);
+  border-radius: 4px;
+  user-select: none;
+  cursor: pointer;
+  transition: color 180ms var(--move), background-color 180ms var(--move);
+}
+.text.is-masked .par-maskable .par-sent {
+  color: transparent;
+}
+.text.is-masked .par-maskable.is-revealed,
+.text.is-masked .par-maskable.is-revealed .par-sent {
+  color: inherit !important;
+  background: transparent;
+  user-select: text;
+}
+.text.is-masked .par-maskable:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .text.is-masked .par-maskable:hover,
+  .text.is-masked .par-maskable:hover .par-sent {
+    color: inherit !important;
+    background: color-mix(in oklch, var(--accent) 5%, transparent);
+  }
+}
+
+/* 触屏端保证对照控件、译文与交错条始终可点，不受 read.css 纯正文选字隔离影响 */
+.par-head, .par-head *, .par-peek-bar, .par-peek-bar *, .par-secondary, .par-secondary *, .par-il, .par-il * {
+  pointer-events: auto;
+}
+
+/* 两栏字号不同，译文首行下移半个行差，与原文首行落在同一条基线上 */
+@media (min-width: 900px) {
+  .par-secondary {
+    padding-top: max(0px, calc((var(--par-left-size) * var(--par-left-leading) - var(--par-right-size) * var(--par-right-leading)) / 2 + (var(--par-left-size) - var(--par-right-size)) * 0.36));
+  }
+}
+
+/* 章节级整段对读的译文粘性跟随（当原文很长、译文是整章白话摘要时，随滚停靠于右页） */
+@media (min-width: 900px) {
+  .par-row.is-section-row .par-secondary-inner {
+    position: sticky;
+    top: calc(var(--preview-top, 0px) + 4.25rem);
+    max-height: calc(100dvh - var(--preview-top, 0px) - 5.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--grid-line) transparent;
+  }
+  html:not([data-reader-chrome]) .par-row.is-section-row .par-secondary-inner {
+    top: calc(var(--bar) + env(safe-area-inset-top) + 4.25rem);
+    max-height: calc(100dvh - var(--bar) - env(safe-area-inset-top) - 5.5rem);
+  }
+}
+
+/* 手机端专属附属元素（桌面隐藏） */
+.par-peek-bar,
+.par-il {
+  display: none;
+}
+
+/* 对照脚注来源条 */
+.par-meta-foot {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--paper-edge);
+  font: 0.8125rem/1.6 var(--sans);
+  color: var(--ink-2);
+}
+
+/* ==== 4. 手机与平板窄屏（< 900px）：同纸三态（逐段交错 / 点段显译 / 逐句交错） ==== */
+@media (max-width: 899px) {
+  .par-head {
+    margin-inline: calc(-1 * var(--edge));
+    padding-inline: var(--edge);
+    margin-bottom: 1.5rem;
+  }
+  /* 沉浸顶栏开启时为右上角素圆唤出角钮（44px）留空，避免粘顶后遮压「单栏」按钮 */
+  html[data-reader-chrome] .par-head {
+    padding-inline-end: max(var(--edge), calc(3.625rem + env(safe-area-inset-right)));
+  }
+  .par-col-bar { display: none; }
+  .par-mobile-bar { display: flex; flex-wrap: wrap; gap: 0.375rem 0.5rem; }
+  .par-mobile-tracks {
+    width: 100%;
+    padding-bottom: 0.25rem;
+  }
+  .par-seg button {
+    padding: 0.125rem 0.4375rem;
+    font-size: 0.78125rem;
+  }
+  .par-tool-btn {
+    padding: 0 0.4375rem;
+    font-size: 0.78125rem;
+  }
+
+  .par-row {
+    display: block;
+    padding-bottom: 1.375rem;
+    margin-bottom: 1.375rem;
+    border-bottom: 1px solid var(--paper-edge);
+  }
+  .par-row:last-child,
+  .par-row:has(+ :is(h2, h3, .commentaries, .artifact)) {
+    border-bottom: 0;
+  }
+  .par-spine { display: none; }
+  /* 整节对读：译文放在本节原文之前，不必翻过整章才看得到 */
+  .par-row.is-section-row { display: flex; flex-direction: column; }
+  .par-row.is-section-row .par-peek-bar { order: -2; }
+  .par-row.is-section-row .par-secondary { order: -1; margin: 0 0 1.25rem; }
+
+  .par-primary,
+  .par-secondary {
+    padding-bottom: 0 !important;
+  }
+  .par-primary {
+    font-size: var(--size);
+    line-height: var(--leading);
+  }
+  .par-secondary {
+    margin-top: 0.75rem;
+    padding: 0.125rem 0 0.125rem 0.875rem !important;
+    border-inline-start: 2px solid var(--paper-edge);
+    border-inline-start-color: color-mix(in oklch, var(--accent-text) 28%, var(--paper));
+    font-size: 0.96875rem;
+    line-height: 1.82;
+    color: var(--ink-2);
+  }
+
+  /* 触屏下保证对照控件始终可点（不受 read.css 纯文字命中隔离影响） */
+  .par-head, .par-head *, .par-peek-bar, .par-peek-bar *, .par-secondary, .par-il, .par-il * {
+    pointer-events: auto !important;
+  }
+
+  /* 手机形态 2：点段显译（保持纯粹原文，轻点单段展开该段译文） */
+  .text[data-par-mobile="peek"] .par-secondary {
+    display: none;
+  }
+  .text[data-par-mobile="peek"] .par-row.is-peeked .par-secondary {
+    display: block;
+    animation: par-peek-in 180ms var(--enter);
+  }
+  .text[data-par-mobile="peek"] .par-peek-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.375rem;
+  }
+  .par-peek-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2.75rem;
+    padding: 0 0.5rem 0 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 500 0.8125rem/1 var(--sans);
+    cursor: pointer;
+  }
+  .par-peek-btn[aria-expanded="true"] {
+    color: var(--accent-text);
+  }
+  .par-peek-no {
+    font: 500 0.75rem/1 var(--sans);
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 手机形态 3：逐句交错 */
+  .text[data-par-mobile="sentence"] .par-row.has-sentences .par-primary,
+  .text[data-par-mobile="sentence"] .par-row.has-sentences .par-secondary {
+    display: none;
+  }
+  .text[data-par-mobile="sentence"] .par-row.has-sentences .par-il {
+    display: grid;
+    gap: 0.9375rem;
+  }
+  .par-il-item {
+    display: grid;
+    gap: 0.3125rem;
+  }
+  .par-il-src {
+    font-size: 1.09375rem;
+    line-height: 1.9;
+    color: var(--ink);
+  }
+  .text[data-par-source="en"] .par-il-src {
+    font-family: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", var(--serif);
+    text-align: left;
+  }
+  .par-il-dst {
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px solid var(--paper-edge);
+    font-size: 0.9375rem;
+    line-height: 1.76;
+    color: var(--ink-2);
+  }
+  .par-il-dst[data-par-style="sans"] { font-family: var(--sans); }
+  .par-il-dst[data-par-style="serif"] { font-family: var(--serif); }
+  .par-il-dst[data-par-style="en"] { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", var(--serif); }
+
+  .par-tool-btn { min-height: 2.5rem; }
+}
+
+@keyframes par-peek-in {
+  from { opacity: 0; translate: 0 -0.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .par-row.is-peeked .par-secondary { animation: none !important; }
+  .par-sent, .par-pivot, .par-tool-btn, .par-tracks button, .text.is-masked .par-maskable { transition: none !important; }
+}
+
+@media print {
+  .par-head, .par-peek-bar { display: none !important; }
+}

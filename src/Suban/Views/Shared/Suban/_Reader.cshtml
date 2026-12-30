@@ -1,0 +1,177 @@
+@using System.Text.Encodings.Web
+@model ReaderView
+@inject HtmlEncoder Encoder
+@{
+    var host = ViewData["ReaderHost"] as ReaderHostOptions ?? ReaderHostOptions.Default;
+    var b = Model.Book;
+    var isModern = Model.IsModern;
+    var isNovel = Model.IsNovel;
+    var isPoetry = Model.IsPoetry;
+    var isDrama = Model.IsDrama;
+    var isMultilingual = Model.IsMultilingual;
+    string Tex(string s) => isModern ? MathSyntax.RenderInline(s, Encoder) : Encoder.Encode(s);
+    var bookHomeUrl = host.BookHomeUrl ?? b.Url;
+    var shareUrl = host.ShareUrl;
+    var coverUrl = host.CoverUrl;
+    var (parent, name) = ReaderView.Split(Model.Title);
+    var novelHead = isNovel ? ReaderView.SplitNovelHeading(name) : null;
+    ViewData["ReaderView"] = Model;
+    var articleClasses = "text"
+        + (isModern ? " modern" : "")
+        + (isNovel ? " novel" : "")
+        + (isPoetry ? " poetry" : "")
+        + (isDrama ? " drama" : "")
+        + (isMultilingual ? " multilingual" : "");
+}
+@* 宽屏时目录一直在左边；窄屏时由页头的「目录」打开，占满一屏。 *@
+<div class="reader">
+    <div class="toc" id="toc" popover>
+        <div class="toc-bar"><button class="plain sign shut" type="button" popovertarget="toc" popovertargetaction="hide" title="关上" aria-label="关上"><partial name="Suban/_Icon" model='"shut"' /></button></div>
+        <a class="toc-book" href="@bookHomeUrl" lang="@b.Lang">@b.Title</a>
+        @if (b.Excerpt.Count > 0)
+        {
+            <div class="edition">
+                <a href="@(Model.InExcerpt ? null : $"{b.Url}/1")" aria-current="@(Model.InExcerpt ? "true" : null)">节选</a>
+                <a href="@(Model.InExcerpt ? Model.FullUrl : null)" aria-current="@(Model.InExcerpt ? null : "true")">完整</a>
+            </div>
+        }
+        <nav aria-label="目录">
+            <ol>
+                @foreach (var group in Model.Groups)
+                {
+                    if (group.Name is not null)
+                    {
+                        <li>
+                            <details open="@group.Items.Any(x => x.Current)">
+                                <summary lang="@b.Lang">@group.Name</summary>
+                                <ol>
+                                    @foreach (var item in group.Items)
+                                    {
+                                        var itemName = ReaderView.Split(item.Title).Name;
+                                        var itemNum = ReaderView.SplitHeadingNumber(itemName);
+                                        var itemNovel = isNovel ? ReaderView.SplitNovelHeading(itemName) : null;
+                                        <li>
+                                            <a href="@item.Url" lang="@b.Lang" aria-current="@(item.Current ? "page" : null)">@if (itemNum is not null) {<span class="toc-no">@itemNum.Number</span>@itemNum.Separator<span class="toc-title">@Html.Raw(Tex(itemNum.Title))</span>} else if (itemNovel is not null) {<span class="toc-no">@itemNovel.Number</span> <span class="toc-title">@itemNovel.FirstLine@(itemNovel.SecondLine is not null ? $"　{itemNovel.SecondLine}" : "")</span>} else {@Html.Raw(Tex(itemName))}</a>
+                                            @if (item.Children.Count > 0)
+                                            {
+                                                <details class="within" open>
+                                                    <summary aria-label="@(itemName)里的各节"></summary>
+                                                    <ol>
+                                                        @foreach (var h in item.Children)
+                                                        {
+                                                            var hNum = ReaderView.SplitHeadingNumber(h.Text);
+                                                            <li class="@(h.Level > 2 ? "deep" : null)"><a href="#@h.Id" lang="@b.Lang">@if (hNum is not null) {<span class="toc-no">@hNum.Number</span>@hNum.Separator<span class="toc-title">@Html.Raw(Tex(hNum.Title))</span>} else {@Html.Raw(Tex(h.Text))}</a></li>
+                                                        }
+                                                    </ol>
+                                                </details>
+                                            }
+                                        </li>
+                                    }
+                                </ol>
+                            </details>
+                        </li>
+                        continue;
+                    }
+                    var one = group.Items[0];
+                    var oneNum = ReaderView.SplitHeadingNumber(one.Title);
+                    <li>
+                        <a href="@one.Url" lang="@b.Lang" aria-current="@(one.Current ? "page" : null)">@if (oneNum is not null) {<span class="toc-no">@oneNum.Number</span>@oneNum.Separator<span class="toc-title">@Html.Raw(Tex(oneNum.Title))</span>} else {@Html.Raw(Tex(one.Title))}</a>
+                        @if (one.Children.Count > 0)
+                        {
+                            <details class="within" open>
+                                <summary aria-label="@(one.Title)里的各节"></summary>
+                                <ol>
+                                    @foreach (var h in one.Children)
+                                    {
+                                        var hNum = ReaderView.SplitHeadingNumber(h.Text);
+                                        <li class="@(h.Level > 2 ? "deep" : null)"><a href="#@h.Id" lang="@b.Lang">@if (hNum is not null) {<span class="toc-no">@hNum.Number</span>@hNum.Separator<span class="toc-title">@Html.Raw(Tex(hNum.Title))</span>} else {@Html.Raw(Tex(h.Text))}</a></li>
+                                    }
+                                </ol>
+                            </details>
+                        }
+                    </li>
+                }
+            </ol>
+        </nav>
+    </div>
+    <main id="main" class="page" data-margin-candidate="@(Model.PageAnnotations.SpansByBlockAt.Count > 0 || Model.PageAnnotations.FootnoteList.Count > 0 || Model.Meta.Layers.Any(l => l.Key == "inote") ? "1" : null)">
+        <header class="page-head">
+            @if (novelHead is not null)
+            {
+                <h1 class="novel-head" lang="@b.Lang">
+                    <small class="novel-eyebrow">@if (parent is not null && parent != name) {<span>@parent</span><span class="novel-dot" aria-hidden="true">·</span>}<span>@novelHead.Number</span></small>
+                    <span class="novel-couplet"><span class="couplet-line">@novelHead.FirstLine</span>@if (novelHead.SecondLine is not null) {<span class="couplet-line">@novelHead.SecondLine</span>}</span>
+                </h1>
+            }
+            else
+            {
+                <h1 lang="@b.Lang">@if (parent is not null && parent != name) {<small>@Html.Raw(Tex(parent))</small>}<span>@Html.Raw(Tex(name))</span></h1>
+            }
+            @if (host.HeaderSlot is not null) { @host.HeaderSlot }
+            <p>
+                <span lang="@b.Lang">《<a href="@bookHomeUrl">@b.Title</a>》@Model.Where</span>
+                @if (host.EnableShelfButton)
+                {
+                    <button class="plain sign to-shelf" type="button" data-shelf="@b.Id" hidden></button>
+                }
+                @if (Model.InExcerpt)
+                {
+                    <a href="@Model.FullUrl">看这一篇的全文</a>
+                }
+                @if (Model.HasParallel)
+                {
+                    <button class="parallel-toggle" type="button" hidden aria-pressed="false">对照阅读</button>
+                }
+                @if (Model.HasGloss)
+                {
+                    <button class="plain sign gloss-toggle" type="button" hidden aria-pressed="true" title="收起白话" aria-label="收起白话"><partial name="Suban/_Icon" model='"fold"' /></button>
+                }
+                @if (Model.Meta.XRefs.Count + Model.Meta.Variants.Count > 0)
+                {
+                    <span class="insert-quick-links" hidden>
+                        @if (Model.Meta.XRefs.Count > 0)
+                        {
+                            <button class="insert-quick-btn" type="button" data-kind="xref">互引 · @Model.Meta.XRefs.Count</button>
+                        }
+                        @if (Model.Meta.Variants.Count > 0)
+                        {
+                            <button class="insert-quick-btn" type="button" data-kind="variant">校记簿 · @Model.Meta.Variants.Count</button>
+                        }
+                    </span>
+                }
+                @if (Model.HasCommentary)
+                {
+                    <button class="commentary-toggle" type="button" hidden aria-pressed="false">展开古注</button>
+                }
+            </p>
+        </header>
+        <article class="@articleClasses" lang="@b.Lang" data-title="@Model.Title" data-place="@Model.Place" data-book="@(b.IsWork ? $"w:{b.Id}" : b.Id)" data-name="@b.Title" data-by="@b.By" data-paper="@b.Cover.Paper" data-ink="@b.Cover.Ink" data-cover-url="@coverUrl" data-share-url="@shareUrl" data-volume="@Model.Volume.Slug" data-ask="@host.EnableAsk" data-archive="@host.EnableArchiveNotice" data-others="@(host.EnableCommunity ? "on" : null)" data-has-parallel="@(Model.HasParallel ? "1" : null)">
+            <partial name="Suban/_Blocks" model="Model.Blocks" />
+        </article>
+        @if (Model.Variants is { } v)
+        {
+            <aside class="variants"><h2>异文</h2><p lang="@b.Lang">@Model.VariantsFrom：@v</p></aside>
+        }
+        @if (host.FooterSlot is not null) { @host.FooterSlot }
+        <nav class="turn" aria-label="前后">
+            @{
+                var unit = Model.InExcerpt ? "目" : isNovel ? "回" : Model.HasGroupedVolumes ? (isModern ? "节" : "篇") : "卷";
+            }
+            @if (Model.Previous is { } p)
+            {
+                var (pParent, pName) = ReaderView.Split(p.Title);
+                <a rel="prev" href="@p.Url"><small>上一@(unit)</small>@if (pParent is not null && pParent != parent) {<span class="turn-group" lang="@b.Lang">@Html.Raw(Tex(pParent))</span>}<span lang="@b.Lang">@Html.Raw(Tex(pName))</span></a>
+            }
+            @if (Model.Next is { } n)
+            {
+                var (nParent, nName) = ReaderView.Split(n.Title);
+                <a rel="next" href="@n.Url"><small>下一@(unit)</small>@if (nParent is not null && nParent != parent) {<span class="turn-group" lang="@b.Lang">@Html.Raw(Tex(nParent))</span>}<span lang="@b.Lang">@Html.Raw(Tex(nName))</span></a>
+            }
+        </nav>
+    </main>
+    @if (host.EnableAsk)
+    {
+        <button type="button" class="ask-dock" aria-haspopup="dialog" title="问 AI" aria-label="问 AI" hidden><partial name="Suban/_Icon" model='"ask"' /></button>
+    }
+</div>
+<script type="application/json" id="reader-meta">@Html.Raw(Model.Meta.ToSafeJson())</script>

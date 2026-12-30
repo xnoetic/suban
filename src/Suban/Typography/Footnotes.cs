@@ -1,0 +1,697 @@
+using System.Text;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace Suban;
+
+/// <summary>单条教材弹出式注释（课下注释、行内/独立旁注、学习提示或选学说明）。</summary>
+public sealed record FootnoteItem(
+    string Id,
+    string Kind,
+    string Layer,
+    string Tone,
+    string Marker,
+    string DisplayMark,
+    string Label,
+    string? Badge,
+    string? Lemma,
+    string Body,
+    int SourceBlockAt,
+    int TargetBlockAt);
+
+/// <summary>下发给前端 annotations.js / sidenotes.js 的精简教材注释结构。</summary>
+public sealed record FootnoteDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("layer")] string Layer,
+    [property: JsonPropertyName("tone")] string Tone,
+    [property: JsonPropertyName("marker")] string Marker,
+    [property: JsonPropertyName("displayMark")] string DisplayMark,
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("badge"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Badge,
+    [property: JsonPropertyName("lemma"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Lemma,
+    [property: JsonPropertyName("body")] string Body,
+    [property: JsonPropertyName("sourceAt")] int SourceBlockAt);
+
+/// <summary>被折叠为弹出注释的整节「注释」区域（如 `### 注释` 至本节最后一条注）。</summary>
+public sealed record FootnoteSection(int HeadingAt, int LastBlockAt, int Count, string SummaryLabel);
+
+/// <summary>单卷教材注释抽取结果，保证所有偏移按 Rune 计、零字符漂移。</summary>
+public sealed record TextbookFootnoteResult(
+    IReadOnlyDictionary<int, IReadOnlyList<TextSpan>> SpansByBlockAt,
+    IReadOnlyList<FootnoteItem> Footnotes,
+    IReadOnlyDictionary<int, IReadOnlyList<string>> AttachedByAt,
+    IReadOnlyDictionary<int, string> StandaloneByAt,
+    IReadOnlySet<int> AbsorbedBlockAts,
+    IReadOnlyList<FootnoteSection> Sections)
+{
+    public static readonly TextbookFootnoteResult Empty = new(
+        new Dictionary<int, IReadOnlyList<TextSpan>>(),
+        [],
+        new Dictionary<int, IReadOnlyList<string>>(),
+        new Dictionary<int, string>(),
+        new HashSet<int>(),
+        []);
+}
+
+/// <summary>
+/// 现代教材弹出式注释抽取器（仅作用于现代/民国书目，完全不影响传统古籍）：
+/// 1. 作用域化「### 注释 / #### 注释」节：把正文与标题里的 ①–㊿ / ❶–❿ / [1]–[99] 记号与下方释义一一配对，折叠原注释节（保留 DOM 与字位）；
+/// 2. 局部编号脚注与选学星号注：配对文内记号与紧随其后的（注①：…）/（旁注 ❶：…）/ ① 证明从略… / （注：标有 * 的内容…）；
+/// 3. 教材旁注与学习提示：把行内与独立的（旁注：…）/（提示：…）/ 旁注：… / 思考（旁注）：… 挂接为弹出注释（保留 KaTeX 公式与零字位偏移）。
+/// </summary>
+public static partial class TextbookFootnotes
+{
+    public static TextbookFootnoteResult Extract(Book book, Volume volume)
+    {
+        if (book.IsWork || book.Era is not ("现代" or "民国"))
+            return TextbookFootnoteResult.Empty;
+
+        var blocks = volume.Blocks;
+        if (blocks.Count == 0)
+            return TextbookFootnoteResult.Empty;
+
+        var spansByAt = new Dictionary<int, List<TextSpan>>();
+        var footnotes = new List<FootnoteItem>();
+        var attachedByAt = new Dictionary<int, List<string>>();
+        var standaloneByAt = new Dictionary<int, string>();
+        var absorbedAts = new HashSet<int>();
+        var sections = new List<FootnoteSection>();
+        var sectionBlockIndices = new HashSet<int>();
+        var seq = 0;
+
+        string NextId() => $"fn{++seq}";
+
+        void AddSpan(int blockAt, TextSpan span)
+        {
+            if (!spansByAt.TryGetValue(blockAt, out var list))
+                spansByAt[blockAt] = list = [];
+            // 不允许与已有脚注区间重叠
+            if (list.Any(existing => span.Start < existing.End && span.End > existing.Start))
+                return;
+            list.Add(span);
+        }
+
+        void AttachTo(int targetAt, string fnId)
+        {
+            if (!attachedByAt.TryGetValue(targetAt, out var list))
+                attachedByAt[targetAt] = list = [];
+            list.Add(fnId);
+        }
+
+        // === 第一步：作用域化「### 注释 / #### 注释」节 ===
+        for (var hi = 0; hi < blocks.Count; hi++)
+        {
+            if (blocks[hi] is not Heading noteHeading || noteHeading.At < 0) continue;
+            if (!IsFootnoteHeading(noteHeading.Text)) continue;
+
+            // 所属篇/节范围：向上找到最近的上一级标题（含该标题本身），直到本「注释」标题之前
+            var scopeStart = 0;
+            for (var k = hi - 1; k >= 0; k--)
+            {
+                if (blocks[k] is Heading prevH && prevH.Level < noteHeading.Level)
+                {
+                    scopeStart = k;
+                    break;
+                }
+            }
+
+            // 本注释节持续到下一个同级或更高级标题之前
+            var noteEnd = blocks.Count;
+            for (var k = hi + 1; k < blocks.Count; k++)
+            {
+                if (blocks[k] is Heading nextH && nextH.Level <= noteHeading.Level)
+                {
+                    noteEnd = k;
+                    break;
+                }
+            }
+
+            // 提取本节内的每条编号释义
+            var defs = new Dictionary<string, (int BlockIndex, int BlockAt, string? Lemma, string Body)>(StringComparer.Ordinal);
+            var defOrder = new List<string>();
+            var lastDefIdx = hi;
+            for (var k = hi + 1; k < noteEnd; k++)
+            {
+                var raw = BlockBodyText(blocks[k]);
+                if (string.IsNullOrEmpty(raw) || blocks[k].At < 0) continue;
+                var m = NumberedDefLine().Match(raw);
+                if (!m.Success) continue;
+                var key = m.Groups[1].Value;
+                var rest = m.Groups[2].Value.Trim();
+                if (rest.Length == 0) continue;
+                var (lemma, body) = SplitLemma(rest);
+                if (!defs.ContainsKey(key))
+                {
+                    defs[key] = (k, blocks[k].At, lemma, body);
+                    defOrder.Add(key);
+                }
+                lastDefIdx = k;
+            }
+
+            if (defs.Count == 0) continue;
+
+            // 在 [scopeStart, hi) 内扫描全部匹配到的内文/标题记号
+            var fnIdByKey = new Dictionary<string, string>(StringComparer.Ordinal);
+            var matchedKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            for (var bi = scopeStart; bi < hi; bi++)
+            {
+                if (sectionBlockIndices.Contains(bi)) continue;
+                var blk = blocks[bi];
+                if (blk.At < 0) continue;
+                if (blk is Paragraph para && MathSyntax.IsDisplayBlock(para.Text)) continue;
+
+                var text = Library.PlainText(blk);
+                if (string.IsNullOrEmpty(text)) continue;
+
+                var maths = MathSyntax.FindSpans(text);
+                var runeMap = BuildRuneMap(text);
+                var isHeading = blk is Heading;
+                var isTable = blk is Table;
+
+                foreach (Match m in MarkerToken().Matches(text))
+                {
+                    var key = m.Value;
+                    if (!defs.TryGetValue(key, out var def)) continue;
+
+                    var startRune = runeMap.RuneAt(m.Index);
+                    var endRune = runeMap.RuneAt(m.Index + m.Length);
+                    // 正文段落首字符的 ① 属于编号条目/例句，绝不是行内脚注记号
+                    if (!isHeading && !isTable && startRune == 0) continue;
+                    // 表格单元格首字符也不把编号条目误判成脚注
+                    if (isTable && (startRune == 0 || text[m.Index - 1] is '|' or '\n')) continue;
+                    if (OverlapsMath(startRune, endRune, maths)) continue;
+
+                    if (!fnIdByKey.TryGetValue(key, out var fnId))
+                    {
+                        fnId = NextId();
+                        fnIdByKey[key] = fnId;
+                        matchedKeys.Add(key);
+                        footnotes.Add(new FootnoteItem(
+                            Id: fnId,
+                            Kind: "footnote",
+                            Layer: "footnote",
+                            Tone: "zhe",
+                            Marker: key,
+                            DisplayMark: FormatDisplayMark(key),
+                            Label: "注释",
+                            Badge: key,
+                            Lemma: def.Lemma,
+                            Body: def.Body,
+                            SourceBlockAt: def.BlockAt,
+                            TargetBlockAt: blk.At));
+                    }
+
+                    AddSpan(blk.At, new TextSpan(startRune, endRune, InlineMarkKind.Footnote, fnId, "num"));
+                }
+            }
+
+            if (matchedKeys.Count > 0)
+            {
+                for (var k = hi; k <= lastDefIdx; k++)
+                {
+                    sectionBlockIndices.Add(k);
+                    if (blocks[k].At >= 0) absorbedAts.Add(blocks[k].At);
+                }
+                var lastAt = blocks[lastDefIdx].At;
+                if (lastAt >= 0)
+                    sections.Add(new FootnoteSection(noteHeading.At, lastAt, defs.Count, $"本篇注释 · {defs.Count} 条"));
+            }
+        }
+
+        // === 第二步：局部编号脚注与选学星号注（常见于数理化生与历史教材） ===
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            if (sectionBlockIndices.Contains(i)) continue;
+            var blk = blocks[i];
+            if (blk.At < 0 || absorbedAts.Contains(blk.At)) continue;
+            if (blk is not (Paragraph or Note)) continue;
+
+            var text = Library.PlainText(blk);
+            if (string.IsNullOrEmpty(text)) continue;
+
+            // 2a. 选学星号注：（注：标有 * 的内容为选学内容……）或 注：标有“*”的内容……
+            var starMatch = StarFootnoteBlock().Match(text);
+            if (starMatch.Success)
+            {
+                var body = (starMatch.Groups[1].Success ? starMatch.Groups[1].Value : starMatch.Groups[2].Value).Trim();
+                if (TryAnchorStarHeading(blocks, i, sectionBlockIndices, out var targetHeading, out var starStart, out var starEnd))
+                {
+                    var fnId = NextId();
+                    footnotes.Add(new FootnoteItem(
+                        Id: fnId,
+                        Kind: "footnote",
+                        Layer: "footnote",
+                        Tone: "zhe",
+                        Marker: "*",
+                        DisplayMark: "*",
+                        Label: "选学说明",
+                        Badge: "*",
+                        Lemma: null,
+                        Body: body,
+                        SourceBlockAt: blk.At,
+                        TargetBlockAt: targetHeading!.At));
+                    AddSpan(targetHeading.At, new TextSpan(starStart, starEnd, InlineMarkKind.Footnote, fnId, "num"));
+                    absorbedAts.Add(blk.At);
+                    continue;
+                }
+            }
+
+            // 2b. 显式带编号的局部注释：（注①：…）、注①：…、（旁注 ❶：…）、旁注 ❶：…
+            var localNum = LocalNumberedNote().Match(text);
+            if (localNum.Success && HasBalancedFullParens(text))
+            {
+                var prefix = localNum.Groups[1].Success ? localNum.Groups[1].Value : localNum.Groups[4].Value;
+                var marker = localNum.Groups[2].Success ? localNum.Groups[2].Value : localNum.Groups[5].Value;
+                var body = (localNum.Groups[3].Success ? localNum.Groups[3].Value : localNum.Groups[6].Value).Trim();
+                if (body.Length > 0 && TryFindPrecedingMarker(blocks, i, marker, sectionBlockIndices, absorbedAts,
+                    out var targetBlk, out var mStart, out var mEnd))
+                {
+                    var isMargin = prefix.Contains("旁", StringComparison.Ordinal);
+                    var fnId = NextId();
+                    var (lemma, cleanBody) = SplitLemma(body);
+                    footnotes.Add(new FootnoteItem(
+                        Id: fnId,
+                        Kind: isMargin ? "margin" : "footnote",
+                        Layer: isMargin ? "margin" : "footnote",
+                        Tone: isMargin ? "dai" : "zhe",
+                        Marker: marker,
+                        DisplayMark: FormatDisplayMark(marker),
+                        Label: isMargin ? "教材旁注" : "注释",
+                        Badge: marker,
+                        Lemma: lemma,
+                        Body: cleanBody,
+                        SourceBlockAt: blk.At,
+                        TargetBlockAt: targetBlk!.At));
+                    AddSpan(targetBlk.At, new TextSpan(mStart, mEnd, InlineMarkKind.Footnote, fnId, "num"));
+                    absorbedAts.Add(blk.At);
+                    continue;
+                }
+            }
+
+            // 2c. 裸圆圈号局部脚注（如 `① 证明从略。…`），严格避开 ①②③ 编号列表与公式编号
+            var bareNum = BareLocalFootnote().Match(text);
+            if (bareNum.Success)
+            {
+                var marker = bareNum.Groups[1].Value;
+                var body = bareNum.Groups[2].Value.Trim();
+                if (body.Length > 0
+                    && !LooksLikeNextSequentialItem(blocks, i, marker)
+                    && TryFindPrecedingMarker(blocks, i, marker, sectionBlockIndices, absorbedAts,
+                        out var targetBlk, out var mStart, out var mEnd, requireNotFormulaRef: true))
+                {
+                    var fnId = NextId();
+                    var (lemma, cleanBody) = SplitLemma(body);
+                    footnotes.Add(new FootnoteItem(
+                        Id: fnId,
+                        Kind: "footnote",
+                        Layer: "footnote",
+                        Tone: "zhe",
+                        Marker: marker,
+                        DisplayMark: FormatDisplayMark(marker),
+                        Label: "注释",
+                        Badge: marker,
+                        Lemma: lemma,
+                        Body: cleanBody,
+                        SourceBlockAt: blk.At,
+                        TargetBlockAt: targetBlk!.At));
+                    AddSpan(targetBlk.At, new TextSpan(mStart, mEnd, InlineMarkKind.Footnote, fnId, "num"));
+                    absorbedAts.Add(blk.At);
+                    continue;
+                }
+            }
+        }
+
+        // === 第三步：独立与行内教材旁注 / 学习提示 / 编者注 ===
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            if (sectionBlockIndices.Contains(i)) continue;
+            var blk = blocks[i];
+            if (blk.At < 0 || absorbedAts.Contains(blk.At)) continue;
+            if (blk is not (Paragraph or Note)) continue;
+
+            var text = Library.PlainText(blk);
+            if (string.IsNullOrEmpty(text)) continue;
+
+            // 3a. 整段独立的旁注 / 提示 / 注释（括号或纯文本开头）
+            if (TryParseStandaloneSideNote(text, out var kind, out var displayMark, out var label, out var badge, out var body))
+            {
+                // 若以冒号结尾且紧接块级公式或表格（如 05-5 例 7 半角公式旁注），保留原位展开以免孤立下段公式
+                if ((body.EndsWith('：') || body.EndsWith(':'))
+                    && i + 1 < blocks.Count
+                    && (blocks[i + 1] is Table || (blocks[i + 1] is Paragraph np && MathSyntax.IsDisplayBlock(np.Text))))
+                {
+                    continue;
+                }
+
+                var target = FindAttachmentTarget(blocks, i, sectionBlockIndices, absorbedAts);
+                var fnId = NextId();
+                var tone = kind == "note" ? "zhe" : "dai";
+                var layer = kind == "note" ? "footnote" : "margin";
+                footnotes.Add(new FootnoteItem(
+                    Id: fnId,
+                    Kind: kind,
+                    Layer: layer,
+                    Tone: tone,
+                    Marker: displayMark,
+                    DisplayMark: displayMark,
+                    Label: label,
+                    Badge: badge,
+                    Lemma: null,
+                    Body: body,
+                    SourceBlockAt: blk.At,
+                    TargetBlockAt: target?.At ?? blk.At));
+                absorbedAts.Add(blk.At);
+                if (target is not null)
+                    AttachTo(target.At, fnId);
+                else
+                    standaloneByAt[blk.At] = fnId;
+                continue;
+            }
+
+            // 3b. 正文段内的行内括号注释（如 `……请说明理由。（提示：…$t$…）`）
+            if (text.Contains('（'))
+            {
+                var maths = MathSyntax.FindSpans(text);
+                var runeMap = BuildRuneMap(text);
+                foreach (Match m in InlineSideNote().Matches(text))
+                {
+                    var startRune = runeMap.RuneAt(m.Index);
+                    var endRune = runeMap.RuneAt(m.Index + m.Length);
+                    // 允许公式完整落在括号内，但不能与某个公式区间交叉撕裂
+                    if (maths.Any(ms => (ms.StartRune < startRune && ms.EndRune > startRune)
+                        || (ms.StartRune < endRune && ms.EndRune > endRune)))
+                        continue;
+
+                    var rawTag = m.Groups[1].Value;
+                    var numTag = m.Groups[2].Value.Trim();
+                    var noteBody = m.Groups[3].Value.Trim();
+                    if (noteBody.Length == 0) continue;
+
+                    var (skind, sMark, sLabel, sBadge) = ClassifySideTag(rawTag, numTag);
+                    var fnId = NextId();
+                    var tone = skind == "note" ? "zhe" : "dai";
+                    var layer = skind == "note" ? "footnote" : "margin";
+                    footnotes.Add(new FootnoteItem(
+                        Id: fnId,
+                        Kind: skind,
+                        Layer: layer,
+                        Tone: tone,
+                        Marker: sMark,
+                        DisplayMark: sMark,
+                        Label: sLabel,
+                        Badge: sBadge,
+                        Lemma: null,
+                        Body: noteBody,
+                        SourceBlockAt: -1,
+                        TargetBlockAt: blk.At));
+                    AddSpan(blk.At, new TextSpan(startRune, endRune, InlineMarkKind.Footnote, fnId, "side"));
+                }
+            }
+        }
+
+        if (footnotes.Count == 0)
+            return TextbookFootnoteResult.Empty;
+
+        var finalSpans = spansByAt.ToDictionary(
+            kv => kv.Key,
+            kv => (IReadOnlyList<TextSpan>)kv.Value.OrderBy(s => s.Start).ThenBy(s => s.End).ToList());
+        var finalAttached = attachedByAt.ToDictionary(
+            kv => kv.Key,
+            kv => (IReadOnlyList<string>)kv.Value.ToList());
+
+        return new TextbookFootnoteResult(finalSpans, footnotes, finalAttached, standaloneByAt, absorbedAts, sections);
+    }
+
+    private static bool IsFootnoteHeading(string text)
+    {
+        var t = text.Trim();
+        return t is "注释" or "註釋" or "课下注释" or "課下註釋" or "课文注释" or "課文註釋";
+    }
+
+    private static string BlockBodyText(Block b) => b switch
+    {
+        Paragraph p => p.Text,
+        Note n => n.Label + n.Text,
+        _ => "",
+    };
+
+    private static (string? Lemma, string Body) SplitLemma(string text)
+    {
+        var m = LemmaPrefix().Match(text);
+        if (!m.Success) return (null, text);
+        var lemma = m.Groups[1].Value.Trim();
+        var body = m.Groups[2].Value.Trim();
+        return lemma.Length > 0 && body.Length > 0 ? (lemma, body) : (null, text);
+    }
+
+    internal static string FormatDisplayMark(string marker)
+    {
+        if (string.IsNullOrEmpty(marker)) return "";
+        if (marker.Length == 1)
+        {
+            var c = marker[0];
+            if (c >= '\u2460' && c <= '\u2473') return (c - '\u2460' + 1).ToString();
+            if (c >= '\u3251' && c <= '\u325F') return (c - '\u3251' + 21).ToString();
+            if (c >= '\u32B1' && c <= '\u32BF') return (c - '\u32B1' + 36).ToString();
+            if (c >= '\u2776' && c <= '\u277F') return (c - '\u2776' + 1).ToString();
+        }
+        if (marker.Length >= 3 && marker[0] == '[' && marker[^1] == ']')
+            return marker[1..^1];
+        return marker;
+    }
+
+    private static bool HasBalancedFullParens(string s)
+    {
+        if (!s.StartsWith('（')) return true;
+        if (!s.EndsWith('）')) return false;
+        var depth = 0;
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '（') depth++;
+            else if (s[i] == '）')
+            {
+                depth--;
+                if (depth == 0 && i < s.Length - 1) return false;
+                if (depth < 0) return false;
+            }
+        }
+        return depth == 0;
+    }
+
+    private static bool TryAnchorStarHeading(
+        IReadOnlyList<Block> blocks, int fromIndex, HashSet<int> sectionBlockIndices,
+        out Heading? target, out int startRune, out int endRune)
+    {
+        target = null;
+        startRune = endRune = 0;
+        for (var k = fromIndex - 1; k >= 0; k--)
+        {
+            if (sectionBlockIndices.Contains(k)) continue;
+            if (blocks[k] is not Heading h || h.At < 0) continue;
+            var starIdx = h.Text.IndexOf('*');
+            if (starIdx >= 0)
+            {
+                var map = BuildRuneMap(h.Text);
+                target = h;
+                startRune = map.RuneAt(starIdx);
+                endRune = map.RuneAt(starIdx + 1);
+                return true;
+            }
+            if (h.Level <= 2) break;
+        }
+        return false;
+    }
+
+    private static bool TryFindPrecedingMarker(
+        IReadOnlyList<Block> blocks, int fromIndex, string marker,
+        HashSet<int> sectionBlockIndices, HashSet<int> absorbedAts,
+        out Block? target, out int startRune, out int endRune,
+        bool requireNotFormulaRef = false)
+    {
+        target = null;
+        startRune = endRune = 0;
+        var scanned = 0;
+        for (var k = fromIndex - 1; k >= 0 && scanned < 8; k--)
+        {
+            if (sectionBlockIndices.Contains(k)) continue;
+            var blk = blocks[k];
+            if (blk.At < 0 || absorbedAts.Contains(blk.At)) continue;
+            if (blk is Heading h)
+            {
+                if (h.Level <= 2) break;
+                continue;
+            }
+            if (blk is not (Paragraph or Note or Verse)) continue;
+            scanned++;
+            if (blk is Paragraph p && MathSyntax.IsDisplayBlock(p.Text)) continue;
+
+            var text = Library.PlainText(blk);
+            var maths = MathSyntax.FindSpans(text);
+            var map = BuildRuneMap(text);
+            // 从后往前找最近的匹配，更贴近本条局部脚注
+            for (var pos = text.LastIndexOf(marker, StringComparison.Ordinal); pos >= 0;
+                pos = pos > 0 ? text.LastIndexOf(marker, pos - 1, StringComparison.Ordinal) : -1)
+            {
+                var sRune = map.RuneAt(pos);
+                var eRune = map.RuneAt(pos + marker.Length);
+                if (sRune == 0) continue;
+                if (OverlapsMath(sRune, eRune, maths)) continue;
+                if (requireNotFormulaRef && LooksLikeFormulaBackRef(text, pos)) continue;
+                target = blk;
+                startRune = sRune;
+                endRune = eRune;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool LooksLikeFormulaBackRef(string text, int pos)
+    {
+        if (pos <= 0) return false;
+        var prev = text[pos - 1];
+        if (prev is '式' or '题' or '題' or '第') return true;
+        if (pos >= 2 && text[(pos - 2)..pos] is "命题" or "命題" or "方程" or "公式" or "条件" or "條件")
+            return true;
+        return false;
+    }
+
+    private static bool LooksLikeNextSequentialItem(IReadOnlyList<Block> blocks, int index, string marker)
+    {
+        if (marker.Length != 1) return false;
+        var c = marker[0];
+        if (c < '\u2460' || c >= '\u2473') return false;
+        var nextChar = (char)(c + 1);
+        for (var k = index + 1; k < Math.Min(blocks.Count, index + 4); k++)
+        {
+            if (blocks[k] is Heading) break;
+            var t = BlockBodyText(blocks[k]);
+            if (t.Length > 0 && t[0] == nextChar) return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseStandaloneSideNote(
+        string text, out string kind, out string displayMark, out string label, out string? badge, out string body)
+    {
+        kind = displayMark = label = body = "";
+        badge = null;
+
+        if (text.StartsWith('（'))
+        {
+            if (!HasBalancedFullParens(text)) return false;
+            var m = StandaloneParenSideNote().Match(text);
+            if (!m.Success) return false;
+            var rawTag = m.Groups[1].Value;
+            var numTag = m.Groups[2].Value.Trim();
+            body = m.Groups[3].Value.Trim();
+            if (body.Length == 0) return false;
+            (kind, displayMark, label, badge) = ClassifySideTag(rawTag, numTag);
+            return true;
+        }
+
+        var plain = StandalonePlainSideNote().Match(text);
+        if (!plain.Success) return false;
+        var pTag = plain.Groups[1].Value;
+        var pNum = plain.Groups[2].Value.Trim();
+        body = plain.Groups[3].Value.Trim();
+        // 处理 `旁注：❶ 你能说说这一步变形的理由吗？` 中的前导实心圆圈号
+        if (pNum.Length == 0 && body.Length > 1 && body[0] >= '\u2776' && body[0] <= '\u277F')
+        {
+            pNum = body[..1];
+            body = body[1..].TrimStart();
+        }
+        if (body.Length == 0) return false;
+        (kind, displayMark, label, badge) = ClassifySideTag(pTag, pNum);
+        return true;
+    }
+
+    private static (string Kind, string DisplayMark, string Label, string? Badge) ClassifySideTag(string rawTag, string numTag)
+    {
+        var cleanNum = string.IsNullOrEmpty(numTag) ? null : numTag;
+        if (rawTag.Contains("思考", StringComparison.Ordinal))
+            return ("margin", "思考", "教材旁注", cleanNum is null ? "思考" : $"思考 {cleanNum}");
+        if (rawTag.Contains("旁", StringComparison.Ordinal))
+            return ("margin", cleanNum is null ? "旁注" : $"旁注 {cleanNum}", "教材旁注", cleanNum);
+        if (rawTag.Contains("提示", StringComparison.Ordinal) || rawTag.Contains("贴士", StringComparison.Ordinal) || rawTag.Contains("貼士", StringComparison.Ordinal))
+            return ("tip", "提示", "学习提示", cleanNum);
+        return ("note", cleanNum is null ? "注" : $"注 {cleanNum}", "教材注释", cleanNum);
+    }
+
+    private static Block? FindAttachmentTarget(
+        IReadOnlyList<Block> blocks, int index, HashSet<int> sectionBlockIndices, HashSet<int> absorbedAts)
+    {
+        for (var k = index - 1; k >= 0; k--)
+        {
+            if (sectionBlockIndices.Contains(k)) return null;
+            var prev = blocks[k];
+            if (prev is Table or Illustration or CustomBlock or Figure or Case or Gloss or CommentaryGroup)
+                return null;
+            if (prev.At < 0 || absorbedAts.Contains(prev.At)) continue;
+            if (prev is Paragraph or Verse or Note or Heading)
+                return prev;
+            return null;
+        }
+        return null;
+    }
+
+    private static bool OverlapsMath(int startRune, int endRune, IReadOnlyList<MathSpan> maths)
+    {
+        foreach (var ms in maths)
+            if (startRune < ms.EndRune && endRune > ms.StartRune) return true;
+        return false;
+    }
+
+    private readonly struct RuneMap(int[]? offsets)
+    {
+        public int RuneAt(int utf16Index) => offsets is null ? utf16Index : Array.BinarySearch(offsets, utf16Index);
+    }
+
+    private static RuneMap BuildRuneMap(string text)
+    {
+        if (text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') < 0)
+            return new RuneMap(null);
+        var offsets = new int[text.EnumerateRunes().Count() + 1];
+        var i = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            offsets[i + 1] = offsets[i] + rune.Utf16SequenceLength;
+            i++;
+        }
+        return new RuneMap(offsets);
+    }
+
+    private const string CircledClass = @"\u2460-\u2473\u3251-\u325F\u32B1-\u32BF";
+    private const string SolidClass = @"\u2776-\u277F";
+    private const string MarkerPattern = $@"(?:[{CircledClass}{SolidClass}]|\[[1-9]\d?\])";
+    private const string SideTagPattern = @"(?:思考（旁[注註]）|旁[注註]|旁批|学[习習]提示|小[贴貼]士|温馨提示|提示|原[注註]|[编編]者[注註]|[译譯][注註]|[注註])";
+
+    [GeneratedRegex($@"^({MarkerPattern})(?:\s+|(?=〔|［))(.+)$", RegexOptions.Singleline)]
+    private static partial Regex NumberedDefLine();
+
+    [GeneratedRegex(MarkerPattern)]
+    private static partial Regex MarkerToken();
+
+    [GeneratedRegex(@"^〔([^〕]+)〕\s*(.+)$", RegexOptions.Singleline)]
+    private static partial Regex LemmaPrefix();
+
+    [GeneratedRegex(@"^(?:（[注註][：:]\s*([标標]有\s*[“""]?\*[”""]?\s*的.+)）|[注註][：:]\s*([标標]有\s*[“""]?\*[”""]?\s*的.+))$", RegexOptions.Singleline)]
+    private static partial Regex StarFootnoteBlock();
+
+    [GeneratedRegex($@"^(?:（(旁[注註]|[注註])\s*([{CircledClass}{SolidClass}])\s*[：:]\s*(.+)）|(旁[注註]|[注註])\s*([{CircledClass}{SolidClass}])\s*[：:]\s*(.+))$", RegexOptions.Singleline)]
+    private static partial Regex LocalNumberedNote();
+
+    [GeneratedRegex($@"^([{CircledClass}])\s+(.+)$", RegexOptions.Singleline)]
+    private static partial Regex BareLocalFootnote();
+
+    [GeneratedRegex($@"^（({SideTagPattern})(?:\s*([{CircledClass}{SolidClass}]|\d+))?[：:]\s*(.+)）$", RegexOptions.Singleline)]
+    private static partial Regex StandaloneParenSideNote();
+
+    [GeneratedRegex($@"^({SideTagPattern})(?:\s*([{CircledClass}{SolidClass}]|\d+))?[：:]\s*(.+)$", RegexOptions.Singleline)]
+    private static partial Regex StandalonePlainSideNote();
+
+    [GeneratedRegex($@"（({SideTagPattern})(?:\s*([{CircledClass}{SolidClass}]|\d+))?[：:]\s*([^（）]+)）")]
+    private static partial Regex InlineSideNote();
+}

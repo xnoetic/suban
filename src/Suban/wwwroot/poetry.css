@@ -1,0 +1,67 @@
+/* 素版 · 诗词与韵文排版（绝律、歌行、词牌上下阕、楚辞、散曲、现代诗、外文诗）
+   仅使用 site.css 的明暗 OKLCH 变量，不引入额外字色或外部字体。 */
+
+.text.poetry {
+  text-align: center;
+}
+
+.text.poetry > h2,
+.text.poetry > h3 {
+  text-align: center;
+  margin-top: 2.2em;
+  margin-bottom: 1em;
+}
+
+.text .stanza {
+  display: table;
+  margin: 1.55em auto;
+  text-align: left;
+  line-height: 2.08;
+  text-indent: 0;
+}
+
+.text .stanza-label {
+  display: block;
+  margin-bottom: 0.35em;
+  font-size: 0.92em;
+  color: var(--accent-text);
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.text .stanza-line {
+  display: block;
+  text-indent: 0;
+}
+
+.text.poetry > p {
+  text-align: left;
+}
+
+/* 正文合规插图与图版 */
+.text .suban-figure {
+  margin: 2em auto;
+  text-align: center;
+}
+
+.text .suban-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 3px;
+}
+
+.text .suban-figure figcaption {
+  margin-top: 0.65em;
+  font-size: 0.86em;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+.text .suban-figure .suban-figure-src {
+  display: block;
+  margin-top: 0.25em;
+  font-size: 0.88em;
+  color: var(--ink-3);
+}

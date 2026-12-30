@@ -1,0 +1,371 @@
+@using System.Text.Encodings.Web
+@using Microsoft.AspNetCore.Html
+@inject HtmlEncoder Encoder
+@inject IBlockExtensionRenderer Extensions
+@model IReadOnlyList<Block>
+@{
+    var reader = ViewData["ReaderView"] as ReaderView;
+    var isModern = reader?.IsModern == true;
+    var isNovel = reader?.IsNovel == true;
+    var footnoteMap = reader?.FootnoteMap;
+    var inlineSeq = 0;
+    string Tone(string key) => reader?.Meta.Layers.FirstOrDefault(l => l.Key == key)?.Tone ?? Annotations.ToneOf(key);
+
+    IHtmlContent RenderText(string text, int blockAt, int labelOffset = 0, bool allowInlineNotes = true, bool last = true)
+    {
+        var spans = reader is not null && blockAt >= 0 ? reader.SpansFor(blockAt) : [];
+        if ((!last || labelOffset > 0) && spans.Count > 0)
+            spans = InlineHtmlRenderer.Slice(spans, labelOffset, text.EnumerateRunes().Count(), last);
+        var inlineNotes = !isModern && allowInlineNotes;
+        return new HtmlString(InlineHtmlRenderer.Render(text, spans, Encoder, ref inlineSeq, inlineNotes, allowMath: isModern, footnotes: footnoteMap));
+    }
+
+    string RenderHeadingText(string text, int blockAt, int offset = 0)
+    {
+        if (!isModern) return Encoder.Encode(text);
+        var spans = reader is not null && blockAt >= 0 ? reader.SpansFor(blockAt) : [];
+        if (offset > 0 && spans.Count > 0)
+            spans = InlineHtmlRenderer.Slice(spans, offset, text.EnumerateRunes().Count(), last: true);
+        if (spans.Count == 0) return MathSyntax.RenderInline(text, Encoder);
+        return InlineHtmlRenderer.Render(text, spans, Encoder, ref inlineSeq, allowInlineNotes: false, allowMath: true, footnotes: footnoteMap);
+    }
+
+    string RenderAttachedHtml(int blockAt)
+    {
+        if (reader is null || blockAt < 0) return "";
+        var items = reader.AttachedFootnotesFor(blockAt);
+        if (items.Count == 0) return "";
+        var sb = new System.Text.StringBuilder();
+        foreach (var fn in items)
+        {
+            sb.Append("<span class=\"fnref fnref-attached\" data-fnid=\"").Append(Encoder.Encode(fn.Id))
+              .Append("\" data-fnlayer=\"").Append(Encoder.Encode(fn.Layer))
+              .Append("\" data-tone=\"").Append(Encoder.Encode(fn.Tone))
+              .Append("\" data-ui=\"1\"><button type=\"button\" class=\"fnref-pin fnref-pill\" data-ui=\"1\" data-mark=\"")
+              .Append(Encoder.Encode(fn.DisplayMark))
+              .Append("\" aria-expanded=\"false\" aria-label=\"")
+              .Append(Encoder.Encode($"查看{fn.Label}")).Append("\"></button></span>");
+        }
+        return sb.ToString();
+    }
+
+    IHtmlContent RenderAttached(int blockAt) => new HtmlString(RenderAttachedHtml(blockAt));
+
+    IHtmlContent RenderStandalonePin(FootnoteItem fn) => new HtmlString(
+        $"<span class=\"fnref fnref-standalone\" data-fnid=\"{Encoder.Encode(fn.Id)}\" data-fnlayer=\"{Encoder.Encode(fn.Layer)}\" data-tone=\"{Encoder.Encode(fn.Tone)}\" data-ui=\"1\"><button type=\"button\" class=\"fnref-pin fnref-pill\" data-ui=\"1\" data-mark=\"{Encoder.Encode(fn.DisplayMark)}\" aria-expanded=\"false\" aria-label=\"{Encoder.Encode($"查看{fn.Label}")}\"></button></span>");
+
+    IHtmlContent RenderVerse(string text, int blockAt)
+    {
+        var spans = reader is not null && blockAt >= 0 ? reader.SpansFor(blockAt) : [];
+        return new HtmlString(InlineHtmlRenderer.RenderVerse(text, spans, Encoder, ref inlineSeq));
+    }
+
+    // 原注与诸家古注排成次级注体；任氏曰保持正文大小。
+    static string? NoteClass(string label, string authorKey) =>
+        authorKey == "aside" ? "note comment aside-note"
+        : label.StartsWith("原注") ? "note"
+        : label.StartsWith("任氏") ? "note-body"
+        : "note comment";
+
+    // 白话释义头部元信息（兼容旧版无来源/模型的文件）。
+    static string GlossMeta(Gloss g)
+    {
+        if (string.IsNullOrEmpty(g.Model))
+            return string.IsNullOrEmpty(g.Source) ? "" : g.Source;
+        if (g.Model.StartsWith("原稿", StringComparison.Ordinal) || g.Model.Contains("公版原译", StringComparison.Ordinal))
+            return string.IsNullOrEmpty(g.Source) ? g.Model : $"{g.Model} · {g.Source}";
+        return string.IsNullOrEmpty(g.Source) ? $"由 {g.Model} 撰写" : $"由 {g.Model} 撰写 · {g.Source}";
+    }
+    FootnoteSection? activeFnSection = null;
+    int? activeBandLevel = null;
+    string? activeBandKind = null;
+    bool activeBandShortLab = false;
+    bool activeBandSawStructured = false;
+}
+@for (var bi = 0; bi < Model.Count; bi++)
+{
+    var block = Model[bi];
+    var startingFnSection = activeFnSection is null && block is Heading fhc && reader?.FootnoteSectionAt(fhc.At) is { } startedSec ? startedSec : null;
+    var rubric = isModern && activeFnSection is null && startingFnSection is null && block is Heading rh ? ReaderView.ClassifyModernRubric(rh) : null;
+    var isAbsorbedCheck = activeFnSection is null && startingFnSection is null && reader is not null && reader.IsAbsorbedFootnoteBlock(block.At);
+    var closeBeforeProse = false;
+    if (activeBandLevel is not null && activeBandSawStructured && !isAbsorbedCheck && block is Paragraph bp && !MathSyntax.IsDisplayBlock(bp.Text))
+    {
+        var nextIsTbl = bi + 1 < Model.Count && Model[bi + 1] is Table;
+        var prevIsTbl = bi > 0 && Model[bi - 1] is Table;
+        var mpKind = ReaderView.ClassifyModernParagraph(bp.Text, nextIsTbl, prevIsTbl).Kind;
+        if (activeBandKind == "think" && mpKind is "plain" or "entry" or "fig-caption")
+            closeBeforeProse = true;
+        else if (activeBandKind == "lab" && activeBandShortLab && mpKind is "plain" or "entry")
+            closeBeforeProse = true;
+    }
+    if (activeBandLevel is { } curBandLvl && (startingFnSection is not null || (block is Heading ch && ch.Level <= curBandLvl) || rubric is not null || closeBeforeProse))
+    {
+        @Html.Raw("</section>")
+        activeBandLevel = null;
+        activeBandKind = null;
+        activeBandShortLab = false;
+        activeBandSawStructured = false;
+    }
+    if (rubric is not null && block is Heading rbh)
+    {
+        activeBandLevel = rbh.Level;
+        activeBandKind = rubric.Kind;
+        activeBandShortLab = rubric.Kind == "lab" && !rbh.Text.Contains("探究") && !rbh.Text.Contains("实验活动") && !rbh.Text.Contains("實驗活動");
+        activeBandSawStructured = false;
+        @Html.Raw($"<section class=\"tb-band tb-{rubric.Kind}\">")
+    }
+    else if (activeBandLevel is not null && !isAbsorbedCheck)
+    {
+        if (block is Table) activeBandSawStructured = true;
+        else if (block is Paragraph sp && !MathSyntax.IsDisplayBlock(sp.Text))
+        {
+            var nextIsTbl = bi + 1 < Model.Count && Model[bi + 1] is Table;
+            var prevIsTbl = bi > 0 && Model[bi - 1] is Table;
+            var sk = ReaderView.ClassifyModernParagraph(sp.Text, nextIsTbl, prevIsTbl).Kind;
+            if (activeBandKind == "think" && sk is "item" or "item-titled" or "q-item")
+                activeBandSawStructured = true;
+            else if (activeBandKind == "lab" && activeBandShortLab && sk == "fig-caption")
+                activeBandSawStructured = true;
+        }
+    }
+    if (startingFnSection is not null)
+    {
+        activeFnSection = startingFnSection;
+        @Html.Raw($"<div class=\"fn-section\" data-fn-section=\"1\" data-fn-count=\"{startingFnSection.Count}\"><button type=\"button\" class=\"fn-section-toggle\" data-ui=\"1\" aria-expanded=\"false\" data-label=\"{Encoder.Encode(startingFnSection.SummaryLabel)}\"></button><div class=\"fn-section-body\">")
+    }
+    var inFnSection = activeFnSection is not null;
+    var isAbsorbedDef = !inFnSection && reader is not null && reader.IsAbsorbedFootnoteBlock(block.At);
+    var defLayer = isAbsorbedDef ? reader?.AbsorbedFootnoteLayer(block.At) : null;
+    var standaloneFn = isAbsorbedDef ? reader?.StandaloneFootnoteFor(block.At) : null;
+    if (standaloneFn is not null)
+    {
+        @Html.Raw($"<div class=\"fn-standalone-wrap\" data-fnlayer=\"{Encoder.Encode(standaloneFn.Layer)}\">")
+        @RenderStandalonePin(standaloneFn)
+    }
+    switch (block)
+    {
+        case Heading h:
+            {
+                var tag = h.Level == 2 ? "h2" : h.Level == 3 ? "h3" : "h4";
+                var nh = ReaderView.SplitHeadingNumber(h.Text);
+                var attHtml = RenderAttachedHtml(h.At);
+                if (rubric is { Tag.Length: > 0 })
+                {
+                    var titleOff = rubric.Tag.EnumerateRunes().Count() + rubric.Separator.EnumerateRunes().Count();
+                    @Html.Raw($"<{tag} id=\"{Encoder.Encode(h.Id)}\" class=\"tb-head\"><span class=\"tb-tag\">{Encoder.Encode(rubric.Tag)}</span><span class=\"sec-sep\">{Encoder.Encode(rubric.Separator)}</span><span class=\"tb-title\">{RenderHeadingText(rubric.Title, h.At, titleOff)}{attHtml}</span></{tag}>")
+                }
+                else if (rubric is not null)
+                {
+                    @Html.Raw($"<{tag} id=\"{Encoder.Encode(h.Id)}\" class=\"tb-head tb-head-plain\">{RenderHeadingText(h.Text, h.At)}{attHtml}</{tag}>")
+                }
+                else if (nh is not null)
+                {
+                    var titleOff = (nh.Number.EnumerateRunes().Count() + nh.Separator.EnumerateRunes().Count());
+                    var sepHtml = nh.Separator.Contains('\u3000')
+                        ? $"<span class=\"sec-sep\">{Encoder.Encode(nh.Separator)}</span>"
+                        : Encoder.Encode(nh.Separator);
+                    @Html.Raw($"<{tag} id=\"{Encoder.Encode(h.Id)}\" class=\"sec-num\"><span class=\"sec-no\">{Encoder.Encode(nh.Number)}</span>{sepHtml}<span class=\"sec-title\">{RenderHeadingText(nh.Title, h.At, titleOff)}{attHtml}</span></{tag}>")
+                }
+                else
+                {
+                    @Html.Raw($"<{tag} id=\"{Encoder.Encode(h.Id)}\">{RenderHeadingText(h.Text, h.At)}{attHtml}</{tag}>")
+                }
+                break;
+            }
+        case Verse v when isNovel:
+            <p class="poem" data-at="@v.At">@RenderText(v.Text, v.At, 0, allowInlineNotes: true)@RenderAttached(v.At)</p>
+            break;
+        case Verse v:
+            <p class="verse" data-at="@v.At">@RenderVerse(v.Text, v.At)@RenderAttached(v.At)</p>
+            break;
+        case Note { Label: "" } n:
+            {
+                var key = string.IsNullOrEmpty(n.AuthorKey) ? "inline_note" : n.AuthorKey;
+                var tone = Tone(key);
+                var cls = isAbsorbedDef ? $"{NoteClass("", key)} fn-def-block" : NoteClass("", key);
+                <p class="@cls" data-at="@n.At" data-author="@(isAbsorbedDef ? null : key)" data-fnlayer="@defLayer" data-tone="@tone">@RenderText(n.Text, n.At, 0, allowInlineNotes: false)@RenderAttached(n.At)</p>
+                break;
+            }
+        case Note n:
+            {
+                var key = string.IsNullOrEmpty(n.AuthorKey) ? Annotations.AuthorKeyOf(n.Label) : n.AuthorKey;
+                var tone = Tone(key);
+                var labelLen = n.Label.EnumerateRunes().Count();
+                var cls = isAbsorbedDef ? $"{NoteClass(n.Label, key)} fn-def-block" : NoteClass(n.Label, key);
+                <p class="@cls" data-at="@n.At" data-author="@(isAbsorbedDef ? null : key)" data-fnlayer="@defLayer" data-tone="@tone"><b>@RenderText(n.Label, n.At, allowInlineNotes: false, last: n.Text.Length == 0)</b>@RenderText(n.Text, n.At, labelLen, allowInlineNotes: true)@RenderAttached(n.At)</p>
+                break;
+            }
+        case Paragraph p when isModern:
+            {
+                if (MathSyntax.IsDisplayBlock(p.Text))
+                {
+                    <p class="math-block" data-at="@p.At">@RenderText(p.Text, p.At, 0, allowInlineNotes: false)@RenderAttached(p.At)</p>
+                    break;
+                }
+                var nextIsTable = bi + 1 < Model.Count && Model[bi + 1] is Table;
+                var prevIsTable = bi > 0 && Model[bi - 1] is Table;
+                var mp = ReaderView.ClassifyModernParagraph(p.Text, nextIsTable, prevIsTable);
+                var defSuffix = isAbsorbedDef ? " fn-def-block" : "";
+                switch (mp.Kind)
+                {
+                    case "table-caption":
+                        <p class="table-caption@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "table-note":
+                        <p class="table-note@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "tb-alert":
+                        <p class="tb-alert@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="alert-lead">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "tb-subhead":
+                        <p class="tb-subhead@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="subhead-lead">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "fig-caption":
+                        <p class="fig-caption@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "quote-cite":
+                        <p class="quote-cite@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "choice":
+                        <p class="choice@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><span class="choice-no">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</span>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "q-item":
+                        <p class="q-item@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><span class="q-no">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</span>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "item":
+                        <p class="item@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><span class="item-no">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</span>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "item-titled":
+                        <p class="item item-titled@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="lead">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    case "entry":
+                        <p class="entry@(defSuffix)" data-at="@p.At" data-fnlayer="@defLayer"><strong class="lead">@RenderText(mp.Lead, p.At, 0, allowInlineNotes: false, last: mp.Rest.Length == 0)</strong>@RenderText(mp.Rest, p.At, mp.LeadRunes, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                    default:
+                        <p class="@(isAbsorbedDef ? "fn-def-block" : null)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)@RenderAttached(p.At)</p>
+                        break;
+                }
+                break;
+            }
+        case Paragraph p when isNovel:
+            {
+                var nextIsVerse = bi + 1 < Model.Count && Model[bi + 1] is Verse;
+                var novelKind = ReaderView.ClassifyNovelParagraph(p.Text, nextIsVerse);
+                var cls = novelKind == "plain" ? null : novelKind;
+                <p class="@cls" data-at="@p.At">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)</p>
+                break;
+            }
+        case Paragraph p:
+            <p data-at="@p.At">@RenderText(p.Text, p.At, 0, allowInlineNotes: true)</p>
+            break;
+        case Gloss g:
+            var glossMeta = GlossMeta(g);
+            <details class="gloss" open>
+                <summary lang="zh-Hans"><span class="fold-label">白话释义</span></summary>
+                <div class="gloss-body">
+                    @foreach (var p in g.Paragraphs) {<p>@p</p>}
+                    @if (glossMeta.Length > 0)
+                    {
+                        <details class="origin" lang="zh-Hans"><summary>@g.OriginLabel</summary><p>@glossMeta</p></details>
+                    }
+                </div>
+            </details>
+            break;
+        case CommentaryGroup cm:
+            <partial name="Suban/_Commentary" model="cm" />
+            break;
+        case Stanza st:
+            {
+                var stSpans = reader?.SpansFor(st.At) ?? [];
+                var stOff = 0;
+                <div class="stanza" data-at="@(st.At >= 0 ? st.At : (int?)null)">
+                    @if (st.Label is { Length: > 0 } lbl)
+                    {
+                        var lblLen = lbl.EnumerateRunes().Count();
+                        var lblSpans = InlineHtmlRenderer.Slice(stSpans, stOff, lblLen, last: false, separatorAfter: true);
+                        <span class="stanza-label" data-at="@(st.At >= 0 ? st.At + stOff : (int?)null)">@Html.Raw(InlineHtmlRenderer.Render(lbl, lblSpans, Encoder, ref inlineSeq, allowInlineNotes: false, allowMath: false, footnotes: footnoteMap))</span>
+                        stOff += lblLen + 1;
+                    }
+                    @for (var li = 0; li < st.Lines.Count; li++)
+                    {
+                        var line = st.Lines[li];
+                        var lineLen = line.EnumerateRunes().Count();
+                        var isLastLine = li == st.Lines.Count - 1;
+                        var lineSpans = InlineHtmlRenderer.Slice(stSpans, stOff, lineLen, last: isLastLine, separatorAfter: !isLastLine);
+                        <span class="stanza-line" data-at="@(st.At >= 0 ? st.At + stOff : (int?)null)">@Html.Raw(InlineHtmlRenderer.Render(line, lineSpans, Encoder, ref inlineSeq, allowInlineNotes: false, allowMath: false, footnotes: footnoteMap))</span>
+                        stOff += lineLen + 1;
+                    }
+                </div>
+                break;
+            }
+        case DramaCue dc:
+            <p class="drama-cue" data-at="@dc.At">@RenderText(dc.Text, dc.At, 0, allowInlineNotes: false)</p>
+            break;
+        case DramaLine dl:
+            {
+                var ariaOff = dl.Aria is { Length: > 0 } aria ? aria.EnumerateRunes().Count() + 1 : 0;
+                <p class="drama-line@(dl.IsVerse ? " is-verse" : null)" data-at="@dl.At">@if (dl.Aria is { Length: > 0 } a) {<span class="drama-aria">@RenderText(a, dl.At, 0, allowInlineNotes: false, last: false)</span>}@RenderText(dl.Text, dl.At, ariaOff, allowInlineNotes: false)</p>
+                break;
+            }
+        case Illustration il:
+            <figure class="suban-figure">
+                <img src="@il.Src" alt="@il.Alt" width="@il.Width" height="@il.Height" loading="lazy" decoding="async" />
+                @if (!string.IsNullOrWhiteSpace(il.Caption) || !string.IsNullOrWhiteSpace(il.SourceNote))
+                {
+                    <figcaption>
+                        @if (!string.IsNullOrWhiteSpace(il.Caption)) { <span>@il.Caption</span> }
+                        @if (!string.IsNullOrWhiteSpace(il.SourceNote)) { <span class="suban-figure-src">@il.SourceNote</span> }
+                    </figcaption>
+                }
+            </figure>
+            break;
+        case CustomBlock cb when reader is not null:
+            @Extensions.Render(cb, reader)
+            break;
+        case Case c:
+            <partial name="Suban/_Case" model="c" />
+            break;
+        case Table t:
+            var tableSpans = reader?.SpansFor(t.At) ?? [];
+            var offset = 0;
+            <table class="@(t.Rows.Count > 0 && t.Rows.All(r => r.Length == 2) ? "pair" : null)">
+                @foreach (var row in t.Rows)
+                {
+                    <tr>
+                        @foreach (var cell in row)
+                        {
+                            var length = cell.EnumerateRunes().Count();
+                            var spans = InlineHtmlRenderer.Slice(tableSpans, offset, length, last: false, separatorAfter: true);
+                            <td data-at="@(t.At >= 0 ? t.At + offset : (int?)null)">@Html.Raw(InlineHtmlRenderer.Render(cell, spans, Encoder, ref inlineSeq, allowInlineNotes: !isModern, allowMath: isModern, footnotes: footnoteMap))</td>
+                            // 与 Library.PlainText 一致，列之间的 | 与行之间的换行各占一字。
+                            offset += length + 1;
+                        }
+                    </tr>
+                }
+            </table>
+            break;
+        case Elision { MissingPage: int page }:
+            <p class="elision missing-leaf" role="note">@(reader?.Book.Lang == Script.Hant ? $"〔底本缺第 {page} 頁〕" : $"〔底本缺第 {page} 页〕")</p>
+            break;
+        case Elision:
+            <p class="elision" title="此处有删节">……</p>
+            break;
+        case Figure:
+            break;
+    }
+    if (standaloneFn is not null)
+    {
+        @Html.Raw("</div>")
+    }
+    if (activeFnSection is not null && (block.At == activeFnSection.LastBlockAt || bi == Model.Count - 1))
+    {
+        @Html.Raw("</div></div>")
+        activeFnSection = null;
+    }
+    if (activeBandLevel is not null && bi == Model.Count - 1)
+    {
+        @Html.Raw("</section>")
+        activeBandLevel = null;
+    }
+}

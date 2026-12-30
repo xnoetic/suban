@@ -1,0 +1,104 @@
+using Suban;
+using Xunit;
+
+namespace Suban.Tests;
+
+public sealed class TextFormatAndProfilesTests
+{
+    [Fact]
+    public void PoetryStanza_PreservesLinesAndStrictRuneOffsets()
+    {
+        var md = """
+# 蝶恋花·春景
+
+花褪残红青杏小。
+燕子飞时，绿水人家绕。
+
+墙里秋千墙外道。
+多情却被无情恼。
+""";
+        var vol = TextFormat.ReadLiteraryVolume("dielianhua", "蝶恋花·春景", md, ReadingProfile.Poetry);
+        var stanzas = vol.Blocks.OfType<Stanza>().ToList();
+        Assert.Equal(2, stanzas.Count);
+        Assert.Equal(2, stanzas[0].Lines.Count);
+        Assert.Equal(0, stanzas[0].At);
+        var expectedSecondAt = TextFormat.Count(TextFormat.PlainText(stanzas[0])) + 1;
+        Assert.Equal(expectedSecondAt, stanzas[1].At);
+        Assert.Contains("花褪残红青杏小。\n燕子飞时，绿水人家绕。", vol.Plain);
+    }
+
+    [Fact]
+    public void PoetryAriaHeader_SplitsLabelIntoStanzaWithoutLosingOffset()
+    {
+        var md = """
+# 天净沙
+
+【越调·天净沙】
+枯藤老树昏鸦，
+小桥流水人家。
+""";
+        var vol = TextFormat.ReadLiteraryVolume("tianjingsha", "天净沙", md, ReadingProfile.Poetry);
+        var st = Assert.Single(vol.Blocks.OfType<Stanza>());
+        Assert.Equal("【越调·天净沙】", st.Label);
+        Assert.Equal(2, st.Lines.Count);
+        Assert.Equal(0, st.At);
+        Assert.Equal("【越调·天净沙】\n枯藤老树昏鸦，\n小桥流水人家。", TextFormat.PlainText(st));
+    }
+
+    [Fact]
+    public void DramaProfile_SeparatesStageCuesAriaAndDialogueWithExactOffsets()
+    {
+        var md = """
+# 窦娥冤 第一折
+
+〔正旦做悲科，唱〕
+
+**【仙吕·赏花时】** 我也只为无计营生四壁贫。
+
+〔下〕
+""";
+        var vol = TextFormat.ReadLiteraryVolume("act-1", "第一折", md, ReadingProfile.Drama);
+        Assert.Equal(3, vol.Blocks.Count);
+        var cue1 = Assert.IsType<DramaCue>(vol.Blocks[0]);
+        var line = Assert.IsType<DramaLine>(vol.Blocks[1]);
+        var cue2 = Assert.IsType<DramaCue>(vol.Blocks[2]);
+
+        Assert.Equal("〔正旦做悲科，唱〕", cue1.Text);
+        Assert.Equal("【仙吕·赏花时】", line.Aria);
+        Assert.Equal("我也只为无计营生四壁贫。", line.Text);
+        Assert.True(line.IsVerse);
+        Assert.Equal(0, cue1.At);
+        Assert.Equal(TextFormat.Count(cue1.Text) + 1, line.At);
+        Assert.Equal(line.At + TextFormat.Count(TextFormat.PlainText(line)) + 1, cue2.At);
+    }
+
+    [Fact]
+    public void IllustrationAndCustomBlock_DoNotShiftSubsequentRuneOffsets()
+    {
+        var p1 = new Paragraph("第一段正文。");
+        var ill = new Illustration("/media/plate1.webp", "古本插图", "明刻本绣像");
+        var ext = new DemoNoteBlock("扩展", "内容");
+        var p2 = new Paragraph("第二段正文。");
+
+        var placed = TextFormat.Place([p1, ill, ext, p2]).ToList();
+        Assert.Equal(0, placed[0].At);
+        Assert.Equal(-1, placed[1].At);
+        Assert.Equal(-1, placed[2].At);
+        Assert.Equal(TextFormat.Count(p1.Text) + 1, placed[3].At);
+    }
+
+    [Fact]
+    public void ReadingProfileAuto_MatchesDengxiaConventions()
+    {
+        var cover = Covers.ForWork("test", "测试", "xuan");
+        var classical = new Book("a", "诸子", "庄子", "庄周", "梦", "", "") { Era = "战国", Cover = cover };
+        var novel = new Book("b", "小说", "红楼梦", "曹雪芹", "梦", "", "") { Era = "清", Cover = cover };
+        var modern = new Book("c", "物理", "物理", "编", "力", "", "") { Era = "现代", Cover = cover };
+        var explicitPoetry = new Book("d", "文学", "诗选", "苏轼", "月", "", "") { Era = "宋", Profile = ReadingProfile.Poetry, Cover = cover };
+
+        Assert.Equal(ReadingProfile.Classical, classical.EffectiveProfile);
+        Assert.Equal(ReadingProfile.Novel, novel.EffectiveProfile);
+        Assert.Equal(ReadingProfile.ModernProse, modern.EffectiveProfile);
+        Assert.Equal(ReadingProfile.Poetry, explicitPoetry.EffectiveProfile);
+    }
+}

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <RootNamespace>Suban</RootNamespace>
+    <AssemblyName>Suban</AssemblyName>
+    <PackageId>Xnoetic.Suban</PackageId>
+    <Description>素版（Suban）— 面向中文古籍、现代著作与世界文学原典的 .NET 10 排版与阅读引擎（RCL）。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Suban.Tests" />
+  </ItemGroup>
+
+  <!-- 简繁对照基础词表随程序集输出，同时宿主可在运行时传入 Supabase 热刷新词表覆盖。 -->
+  <ItemGroup>
+    <Content Include="glyphs\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- 将阅读器源码 CSS/JS 与 KaTeX/霞鹜文楷清单嵌入程序集，确保单目录发布镜像内 AssetBundler 零路径依赖。
+       大体积字体分片（wwwroot/fonts/*.woff2、wwwroot/katex/fonts/*.woff2）走标准 RCL 静态资产按需下发。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\*.css" LogicalName="Suban.Assets.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="wwwroot\*.js" LogicalName="Suban.Assets.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="wwwroot\fonts\wenkai.css" LogicalName="Suban.Assets.fonts/wenkai.css" />
+    <EmbeddedResource Include="wwwroot\katex\katex-woff2.css" LogicalName="Suban.Assets.katex/katex-woff2.css" />
+    <EmbeddedResource Include="wwwroot\katex\katex.min.js" LogicalName="Suban.Assets.katex/katex.min.js" />
+    <EmbeddedResource Include="wwwroot\katex\mhchem.min.js" LogicalName="Suban.Assets.katex/mhchem.min.js" />
+  </ItemGroup>
+
+</Project>

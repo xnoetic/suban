@@ -1,0 +1,31 @@
+@model Case
+@{
+    string[] when = ["年", "月", "日", "时"];
+    var reader = ViewData["ReaderView"] as ReaderView;
+    var variantIds = reader is not null && Model.At >= 0 ? reader.CaseVariantsFor(Model.At) : [];
+}
+<figure class="case" aria-label="命例 @string.Join(' ', Model.Pillars)" lang="zh-Hans" data-case-at="@(Model.At >= 0 ? Model.At : null)" data-variants="@(variantIds.Count > 0 ? string.Join(',', variantIds) : null)">
+    <div class="pillars">
+        @for (var i = 0; i < 4; i++)
+        {
+            <div class="pillar">
+                <span class="when">@when[i]</span>
+                <button type="button" disabled data-kind="stem">@Model.Pillars[i][0]<i></i></button>
+                <button type="button" disabled data-kind="branch">@Model.Pillars[i][1]<i></i></button>
+            </div>
+        }
+        <div class="pillar added" hidden>
+            <span class="when">运</span>
+            <button type="button" disabled data-kind="stem"></button>
+            <button type="button" disabled data-kind="branch"></button>
+        </div>
+    </div>
+    <div class="luck">
+        <span class="when">大运</span>
+        @foreach (var l in Model.Luck)
+        {
+            <button type="button" disabled aria-pressed="false">@l</button>
+        }
+    </div>
+    <p class="status" aria-live="polite"></p>
+</figure>

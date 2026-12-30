@@ -1,0 +1,45 @@
+/* 签条和工作台上的可见性、发表对勾与点赞人名单。同步和共读都开着才有。 */
+.share { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin-top: 0.375rem; font: 0.875rem/1.5 var(--sans); color: var(--ink-2); }
+.share-pick { max-width: 100%; min-height: 2.25rem; padding: 0 0.375rem; border: 1px solid var(--control-line); border-radius: 4px; background: var(--paper); color: var(--ink); font: inherit; }
+.share-pick:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+
+.share-state { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 1.5rem; color: var(--ink-2); }
+.share-eye { display: inline-flex; align-items: center; line-height: 0; }
+.share-eye .icon { width: 1rem; height: 1rem; }
+.share[data-eye="eye"] .share-eye { color: var(--ink-2); }
+.share-label:empty { display: none; }
+.share-label { font-size: 0.8125rem; }
+
+.share-publish { display: inline-grid; place-items: center; width: 2rem; height: 2rem; min-height: 2rem; padding: 0; border-radius: 50%; color: var(--accent-text); }
+.share-publish[hidden] { display: none; }
+.share-publish .icon { width: 1.0625rem; height: 1.0625rem; }
+@media (hover: hover) { .share-publish:hover { background: var(--mark-bg); color: var(--accent-text); } }
+
+.share-likes { display: inline-flex; align-items: center; }
+.share-likes[hidden] { display: none; }
+.like-owner { display: inline-flex; align-items: center; }
+.like-pill { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 1.875rem; padding: 0 0.375rem; border-radius: 4px; color: var(--ink-2); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.like-pill .icon { width: 0.9375rem; height: 0.9375rem; }
+.like-pill[aria-expanded="true"] { color: var(--accent-text); }
+@media (hover: hover) { .like-pill:hover { background: var(--hover); color: var(--ink); } .like-pill[aria-expanded="true"]:hover { color: var(--accent-text); } }
+
+.likers-box { flex-basis: 100%; margin-top: 0.25rem; padding-top: 0.375rem; border-top: 1px solid var(--paper-edge); font-size: 0.8125rem; line-height: 1.6; color: var(--ink-2); }
+.likers-box[hidden] { display: none; }
+.likers-list { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0; padding: 0; list-style: none; }
+.likers-list li { display: inline-flex; align-items: baseline; gap: 0.375rem; }
+.likers-pen { color: var(--ink); }
+.likers-list time { font-size: 0.75rem; color: var(--ink-2); white-space: nowrap; }
+.likers-empty, .likers-more { margin: 0; font-size: 0.75rem; color: var(--ink-2); }
+.likers-more { margin-top: 0.25rem; }
+
+.share-notice { flex-basis: 100%; font-size: 0.8125rem; line-height: 1.5; color: var(--ink-2); }
+.share-notice:empty { display: none; }
+.share-notice.is-error { color: var(--accent-text); }
+
+/* 桌面宽屏签条失焦时：收起下拉选择，但保留轻淡的眼睛状态标、未发表的草稿对勾、点赞数与发表提示 */
+.beside .slip:not(:focus-within) .share-pick { display: none; }
+
+@media (pointer: coarse) {
+  .share-pick { min-height: 2.75rem; font-size: 1rem; }
+  .share-publish, .like-pill { min-height: 2.5rem; min-width: 2.5rem; }
+}

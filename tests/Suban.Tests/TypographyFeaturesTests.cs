@@ -1,0 +1,117 @@
+using Suban;
+using Xunit;
+
+namespace Suban.Tests;
+
+public sealed class TypographyFeaturesTests
+{
+    [Fact]
+    public void ModernTypography_ClassifiesHistoryRubricsAndQuoteCiteZeroOffset()
+    {
+        var hCard = new Heading("p1", 3, "相关史事：商鞅变法");
+        var hMethod = new Heading("p2", 3, "材料研读");
+        var hThink = new Heading("p3", 3, "问题思考");
+        var hEx = new Heading("p4", 2, "课后活动");
+
+        Assert.Equal("card", ReaderView.ClassifyModernRubric(hCard)?.Kind);
+        Assert.Equal("method", ReaderView.ClassifyModernRubric(hMethod)?.Kind);
+        Assert.Equal("think", ReaderView.ClassifyModernRubric(hThink)?.Kind);
+        Assert.Equal("exercise", ReaderView.ClassifyModernRubric(hEx)?.Kind);
+
+        var cite = ReaderView.ClassifyModernParagraph("——《史记·商君列传》", nextIsTable: false, prevIsTable: false);
+        Assert.Equal("quote-cite", cite.Kind);
+        Assert.Equal("——《史记·商君列传》", cite.Lead + cite.Rest);
+    }
+
+    [Fact]
+    public void NovelTypography_SplitsCoupletHeadingAndLeads()
+    {
+        var h = ReaderView.SplitNovelHeading("第二十三回　西厢记妙词通戏语　牡丹亭艳曲警芳心");
+        Assert.NotNull(h);
+        Assert.Equal("第二十三回", h.Number);
+        Assert.Equal("西厢记妙词通戏语", h.FirstLine);
+        Assert.Equal("牡丹亭艳曲警芳心", h.SecondLine);
+
+        Assert.Equal("chapter-end", ReaderView.ClassifyNovelParagraph("欲知后事如何，且听下回分解。", nextIsVerse: false));
+    }
+
+    [Fact]
+    public void ScriptConversion_PreservesRuneCountAcrossStanzasAndDrama()
+    {
+        var glyphDir = Path.Combine(AppContext.BaseDirectory, "glyphs");
+        var scripts = ScriptTables.FromDirectory(glyphDir);
+
+        var md = """
+# 蝶恋花
+
+花褪残红青杏小。
+燕子飞时，绿水人家绕。
+""";
+        var vol = TextFormat.ReadLiteraryVolume("ci", "蝶恋花", md, ReadingProfile.Poetry);
+        var book = new Book("ci", "诗词", "东坡乐府", "苏轼", "花褪残红", "", "")
+        {
+            Era = "宋",
+            Original = Script.Hans,
+            Profile = ReadingProfile.Poetry,
+            Cover = Covers.ForWork("ci", "东坡乐府", "xuan"),
+            Volumes = [vol],
+        };
+
+        var hans = book.In(Script.Hans, scripts);
+        var hant = book.In(Script.Hant, scripts);
+
+        Assert.Equal(hans.Volumes[0].Runes.Length, hant.Volumes[0].Runes.Length);
+        Assert.Contains("殘紅", hant.Volumes[0].Plain);
+    }
+
+    [Fact]
+    public void Finder_LocatesQuotedPassageIgnoringPunctuation()
+    {
+        var glyphDir = Path.Combine(AppContext.BaseDirectory, "glyphs");
+        var scripts = ScriptTables.FromDirectory(glyphDir);
+        var texts = new Dictionary<string, string>
+        {
+            ["zhuangzi/full.md"] = "# 庄子 齐物论\n\n昔者庄周梦为胡蝶，栩栩然胡蝶也。俄然觉，则蘧蘧然周也。",
+        };
+        var catalog = new List<Book>
+        {
+            new("zhuangzi", "诸子", "庄子", "庄周", "昔者庄周梦为胡蝶", "", "")
+            {
+                Era = "战国",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("zhuangzi", "庄子", "song"),
+            },
+        };
+
+        var libs = Library.Load(catalog, texts, scripts);
+        var finder = new Finder(libs[Script.Hans], scripts);
+        var results = finder.Find("庄周梦为胡蝶栩栩然", null);
+        var hit = Assert.Single(Assert.Single(results).Hits);
+        Assert.Equal("zhuangzi", hit.Book);
+        Assert.True(hit.Part[0] < hit.Part[1]);
+    }
+
+    [Fact]
+    public void ParallelTracks_BuildsEnZhMetaForMultilingualVolume()
+    {
+        var demo = new DemoLibrary();
+        var shakespeare = demo.Find("shakespeare", Script.Hans)!;
+        var view = ReaderView.OfVolume(shakespeare, "sonnet-18")!;
+
+        Assert.True(view.HasParallel);
+        Assert.Equal(ReadingProfile.Multilingual, view.Profile);
+        Assert.NotNull(view.Meta.Parallel);
+        var track = Assert.Single(view.Meta.Parallel!.Tracks);
+        Assert.Equal(ParallelProfiles.EnZh, track.Profile);
+        Assert.Equal(2, track.Entries.Count);
+    }
+
+    [Fact]
+    public void MathSyntax_DetectsAndRendersInlineFormulasSafely()
+    {
+        Assert.True(MathSyntax.HasMath("能量 $E = mc^2$ 守恒"));
+        var rendered = MathSyntax.RenderInline("能量 $E = mc^2$ 守恒", System.Text.Encodings.Web.HtmlEncoder.Default);
+        Assert.Contains("math-inline", rendered);
+        Assert.Contains("E = mc^2", rendered);
+    }
+}

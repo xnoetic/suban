@@ -1,0 +1,34 @@
+@page "/read/{book}/{volume}"
+@model ReadModel
+@inject AssetBundler Assets
+@{
+    ViewData["ReaderHost"] = Model.HostOptions;
+    var lang = Model.ViewModel.Book.Lang;
+}
+<!doctype html>
+<html lang="@lang">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%2316211e'/></svg>">
+    <title>@Model.ViewModel.Title · @Model.ViewModel.Book.Title · 素版</title>
+    <link rel="stylesheet" href="@Assets.Css("reader")">
+    <script>@Html.Raw(Assets.ThemeScript)</script>
+    <script type="module" src="@Assets.Js("reader")"></script>
+    <partial name="Suban/_ReadingAssets" model="Model.ViewModel" />
+</head>
+<body class="reading">
+<partial name="Suban/_Icons" />
+<a class="skip" href="#main">跳到正文</a>
+<header class="site">
+    <div class="bar" id="site-bar">
+        <a class="brand" href="/">素版</a>
+        <button class="plain sign open-toc" type="button" popovertarget="toc" title="目录" aria-label="目录"><partial name="Suban/_Icon" model='"toc"' /></button>
+        @if (Model.ViewModel.HasParallel) {<button class="plain open-parallel" type="button" hidden aria-pressed="false">对照</button>}
+        @if (Model.ViewModel.Meta.Layers.Count > 0) {<button class="plain open-layers" type="button" hidden aria-expanded="false" aria-controls="layers-panel">批校</button>}
+        <button class="plain open-prefs" type="button" hidden aria-expanded="false" aria-controls="prefs-panel">版式</button>
+    </div>
+</header>
+<partial name="Suban/_Reader" model="Model.ViewModel" />
+</body>
+</html>

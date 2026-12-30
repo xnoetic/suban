@@ -1,0 +1,54 @@
+@model ReaderView
+@inject AssetBundler Assets
+@* 楷体索引有几十 KB，不让它挡首屏。注释先用本机的字，索引到了再换。 *@
+<link rel="stylesheet" href="@Assets.Css("wenkai")" media="print" onload="this.onload=null;this.media='all'" data-wenkai>
+<meta name="browsermode" content="application">
+<script>
+(() => {
+  const r = document.documentElement;
+  r.dataset.readerPrefs = '1';
+  r.dataset.readerBoot = '1';
+  r.dataset.readerChrome = 'hidden';
+  if (matchMedia('(pointer: coarse), (hover: none)').matches) r.dataset.touchSelect = '1';
+  document.addEventListener('DOMContentLoaded', () => {
+    delete r.dataset.readerBoot;
+    if (!window.__dengxiaAnnotations) r.dataset.annotationsUnavailable = '1';
+    if (!window.__dengxiaReaderChrome) delete r.dataset.readerChrome;
+    if (!window.__dengxiaPager) { r.dataset.flow = 'scroll'; delete r.dataset.flowWait; }
+  });
+  let flow = 'auto';
+  try {
+    const p = JSON.parse(localStorage.getItem('dengxia:reader-prefs') || '{}') || {};
+    r.dataset.size = Number.isInteger(p.size) && p.size >= 1 && p.size <= 5 ? String(p.size) : '3';
+    r.dataset.leading = ['tight', 'normal', 'loose'].includes(p.leading) ? p.leading : 'normal';
+    r.dataset.measure = ['narrow', 'normal', 'wide'].includes(p.measure) ? p.measure : 'normal';
+    r.dataset.indent = p.indent === 'indent' ? 'indent' : 'gap';
+    r.dataset.noteMode = ['popup', 'long', 'inline', 'margin'].includes(p.noteMode) ? p.noteMode : 'popup';
+    r.dataset.noteFont = p.noteFont === 'serif' ? 'serif' : 'kaiti';
+    r.dataset.palette = p.palette === 'mono' ? 'mono' : 'five';
+    r.dataset.paper = p.paper === 'grain' ? 'grain' : 'plain';
+    if (p.pure === true) r.dataset.pure = '1';
+    flow = p.flow;
+  } catch {
+    r.dataset.noteMode = 'popup';
+  }
+  r.dataset.flow = flow === 'page' || flow === 'scroll' ? flow : r.dataset.touchSelect ? 'page' : 'scroll';
+  if (r.dataset.flow === 'page') {
+    // 要翻到别的页上去的，先不露出第一页。记着停在哪里的，摘掉地址里的锚点，免得浏览器又照它滚一次
+    try {
+      const mark = JSON.parse(sessionStorage.getItem('dengxia:page-mark'));
+      const back = history.state?.page || (mark?.path === location.pathname && (mark.rune > 0 || mark.edge === 'last'));
+      if (back || location.hash) r.dataset.flowWait = '1';
+      if (back && location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+    } catch { }
+  }
+})();
+</script>
+@if (Model.HasMath)
+{
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/katex/fonts/KaTeX_Main-Regular.woff2?v=0.19.4">
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/katex/fonts/KaTeX_Math-Italic.woff2?v=0.19.4">
+    <link rel="stylesheet" href="@Assets.KatexCssUrl">
+    <script defer src="@Assets.KatexJsUrl" data-katex-script></script>
+    <script type="application/json" id="katex-assets">@Html.Raw(SafeJson.Serialize(new { js = Assets.KatexJsUrl }))</script>
+}

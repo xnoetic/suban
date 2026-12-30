@@ -1,0 +1,68 @@
+@model CommentaryGroup
+@{
+    var count = Model.Editions.Count;
+    var names = Model.ShortNames;
+    var groupId = Model.AnchorId;
+}
+<details class="commentaries" id="@groupId" data-commentary-group>
+    <summary lang="zh-Hans">
+        <span class="fold-label">历代古注</span>
+        <span>@(count > 1 ? $"{count} 种" : names[0])</span>
+    </summary>
+    <div class="cm-body">
+        @if (count > 1)
+        {
+            <div class="cm-tabs" role="tablist" hidden aria-label="古注版本" lang="zh-Hans">
+                @for (var i = 0; i < count; i++)
+                {
+                    var ed = Model.Editions[i];
+                    var tabId = $"{groupId}-tab-{ed.Slug}";
+                    var panelId = $"{groupId}-panel-{ed.Slug}";
+                    <button type="button" role="tab" class="cm-tab" id="@tabId" aria-controls="@panelId" aria-selected="@(i == 0 ? "true" : "false")" tabindex="@(i == 0 ? "0" : "-1")" data-slug="@ed.Slug">@names[i]</button>
+                }
+            </div>
+        }
+        @for (var i = 0; i < count; i++)
+        {
+            var ed = Model.Editions[i];
+            var panelId = $"{groupId}-panel-{ed.Slug}";
+            var lang = string.IsNullOrEmpty(ed.DisplayLang) ? ed.Original : ed.DisplayLang;
+            <section class="cm-panel" id="@panelId">
+                @if (count > 1)
+                {
+                    <p class="cm-who" lang="zh-Hans">@ed.Author</p>
+                }
+                <div class="cm-text" lang="@lang">
+                    @foreach (var item in ed.Items)
+                    {
+                        if (item.IsHeading)
+                        {
+                            <p class="cm-title"><b>@item.Text</b></p>
+                        }
+                        else if (item.IsQuote)
+                        {
+                            <blockquote class="cm-quote">@item.Text</blockquote>
+                        }
+                        else if (item.Label is { } lbl)
+                        {
+                            <p class="cm-para"><b>@lbl</b>@item.Text</p>
+                        }
+                        else
+                        {
+                            <p class="cm-para">@item.Text</p>
+                        }
+                    }
+                </div>
+                <details class="origin cm-meta" lang="zh-Hans">
+                    <summary>底本与来源</summary>
+                    <dl>
+                        <dt>注者</dt><dd>@ed.Author</dd>
+                        <dt>版本</dt><dd>@ed.Version</dd>
+                        <dt>来源</dt><dd>@ed.Source</dd>
+                        <dt>版权</dt><dd>@ed.Copyright</dd>
+                    </dl>
+                </details>
+            </section>
+        }
+    </div>
+</details>

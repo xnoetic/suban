@@ -1,0 +1,36 @@
+@page "/"
+@inject DemoLibrary Demo
+@inject AssetBundler Assets
+@{
+    var lang = Script.Of(Request);
+    var books = Demo.All(lang);
+}
+<!doctype html>
+<html lang="@lang">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>素版（Suban）· 六类文体预览</title>
+    <link rel="stylesheet" href="@Assets.Css("base")">
+    <script>@Html.Raw(Assets.ThemeScript)</script>
+    <style>
+        main { max-width: 720px; margin: 3rem auto; padding: 0 1.25rem; }
+        ul { list-style: none; padding: 0; display: grid; gap: .75rem; }
+        li a { display: flex; justify-content: space-between; padding: .9rem 1.1rem; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; color: inherit; }
+        li a:hover { border-color: var(--accent); }
+        small { color: var(--ink-2); }
+    </style>
+</head>
+<body>
+<main>
+    <h1>素版（Suban）六类文体预览</h1>
+    <ul>
+        @foreach (var b in books)
+        {
+            var vol = b.Volumes[0];
+            <li><a href="/read/@b.Id/@vol.Slug"><span>《@b.Title》 · @vol.Title</span><small>@b.EffectiveProfile · @b.By</small></a></li>
+        }
+    </ul>
+</main>
+</body>
+</html>

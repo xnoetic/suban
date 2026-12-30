@@ -1,0 +1,72 @@
+/* 历代古注：折页里的注本标签、正文和页头开关。折叠行与出处的样子在 gloss.css。 */
+.text .cm-title { margin: 1.25em 0 0.5em; text-align: start; color: var(--ink); }
+
+.page-head .commentary-toggle {
+  position: relative; display: inline-flex; align-items: center; min-height: 2.75rem;
+  padding: 0; border: 0; background: none;
+  font: 0.9375rem/1.8 var(--sans); color: var(--ink-2);
+  text-decoration: underline; text-underline-offset: 0.25em;
+  text-decoration-thickness: 1px; text-decoration-color: var(--control-line);
+  cursor: pointer; transition: color 140ms var(--move);
+}
+.page-head .commentary-toggle::after { content: ""; position: absolute; inset: 0 -0.5rem; }
+@media (hover: hover) {
+  .page-head .commentary-toggle:hover { color: var(--ink); text-decoration-color: currentColor; }
+}
+.page-head .commentary-toggle:focus-visible,
+.page-head .commentary-toggle:active { color: var(--ink); text-decoration-color: currentColor; }
+
+.cm-body { padding-bottom: 0.5rem; }
+.cm-tabs {
+  display: flex; gap: 0 1.25rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--paper-edge);
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+.cm-tab {
+  position: relative; flex: none; min-height: 2.75rem; padding: 0.5rem 0;
+  border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: none; font: 400 0.875rem/1.4 var(--sans); color: var(--ink-2);
+  white-space: nowrap; cursor: pointer;
+  transition: color 140ms var(--move), border-color 140ms var(--move);
+}
+@media (hover: hover) {
+  .cm-tab:hover { color: var(--ink); }
+}
+.cm-tab[aria-selected="true"] {
+  color: var(--accent-text); border-bottom-color: var(--accent-text); font-weight: 600;
+}
+
+.cm-panel + .cm-panel:not([role]) { padding-top: 1.5rem; }
+/* 没有标签页时（未开脚本），各本前写明注者 */
+.text .cm-who { margin-bottom: 0.5rem; font: 600 0.875rem/1.6 var(--sans); color: var(--ink); text-align: start; }
+.cm-tabs:not([hidden]) ~ .cm-panel > .cm-who { display: none; }
+.text .cm-panel > .origin { margin-top: 0.75rem; }
+
+.text .cm-text {
+  font: clamp(1rem, calc(var(--size) * 0.88), 1.5rem)/1.95 var(--serif);
+  color: var(--ink-2);
+  color: color-mix(in oklch, var(--ink) 86%, var(--paper));
+}
+.text .cm-quote {
+  margin: 0 0 1em; padding: 0.125rem 0 0.125rem 0.875rem;
+  border-inline-start: 2px solid var(--grid-line);
+  font-size: 0.95em; line-height: 1.85; color: var(--ink-2);
+  white-space: pre-line; text-align: start; overflow-wrap: anywhere;
+}
+.text .cm-para { margin-bottom: 1em; text-align: justify; white-space: pre-line; overflow-wrap: anywhere; }
+.text .cm-para:last-child { margin-bottom: 0; }
+.text .cm-para b { font-weight: 600; color: var(--ink); margin-inline-end: 0.1em; }
+
+@supports (interpolate-size: allow-keywords) {
+  .text .commentaries::details-content {
+    height: 0; overflow-y: clip;
+    transition: height 240ms var(--move), content-visibility 240ms allow-discrete;
+  }
+  .text .commentaries[open]::details-content { height: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text .commentaries::details-content,
+  .cm-tab { transition: none !important; }
+}
