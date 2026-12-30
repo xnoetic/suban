@@ -1,7 +1,9 @@
-// 阅读页沉浸式顶栏控制器：进入即隐藏顶栏，支持桌面顶边悬停（带防误触延时）、
-// 右上角素圆角钮点按/悬停、键盘聚焦与顶栏子面板锁。
+// 阅读页沉浸式顶栏控制器：进入即隐藏顶栏，支持阅读页单击显隐（滚动与翻页通用）、
+// 桌面顶边悬停（带防误触延时）、右上角素圆角钮点按/悬停、键盘聚焦与顶栏子面板锁。
 import { icon } from './icon.js';
-import { HEADER_PANELS, createChromeController, isSameSpot } from './reader-chrome-core.js';
+import { paged } from './flow.js';
+import { hasBox } from './reader-ui.js';
+import { HEADER_PANELS, createChromeController, isPageTapGesture, isSameSpot } from './reader-chrome-core.js';
 
 const root = document.documentElement;
 const site = document.querySelector('.site');
@@ -120,17 +122,79 @@ if (document.body.classList.contains('reading') && site && bar) {
     ctrl.otherPanelOpened(e.detail);
   });
 
-  // 点顶栏与子面板之外的正文/案面立即收起
-  document.addEventListener('pointerdown', (e) => {
-    if (!ctrl.state().open || closingPanelInTick) return;
-    const target = e.target;
-    if (site.contains(target) || toggle.contains(target) || target.closest?.('#toc, .pg-bar, .ask-dock')) return;
-    const hadFocus = bar.contains(document.activeElement);
-    ctrl.outsideClick();
-    if (hadFocus && !ctrl.state().open && document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
+  const LAYERS = [
+    '.ann-pop', '.tools:not(.notice)', '.touch-sel', '.insert-drawer', '.ask',
+    ':not(.beside) > .slip', '.account.open', '.toc.open', '.prefs-panel.open', '.layers-panel.open', '.sc-overlay',
+  ].map((s) => `${s}:not([hidden])`).join(', ');
+  const POPOVERS = CSS.supports('selector(:popover-open)') ? 'dialog[open], :popover-open' : 'dialog[open]';
+  const covered = () => Boolean(document.querySelector(POPOVERS) || document.querySelector('.slip:focus-within'))
+    || [...document.querySelectorAll(LAYERS)].some(hasBox);
+  const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.05;
+  const NON_PAGE = [
+    '#toc', '.site', '.chrome-toggle', '.flow-toggle', '.pg-bar', '.pg-head', '.pg-foot', '.pg-step',
+    '.ask', '.ask-dock', '.toc-dock', '.insert-drawer', '.insert-tabs', '.ann-pop', '.tools', '.touch-sel',
+    '.slip', '.m-rail', '.m-note', '.back-top', '.preview', '.sync-note', '.sc-overlay', 'dialog',
+    '.incense-handle', '.edition-link', '.edition-note',
+    'a', 'button', 'summary', 'input', 'textarea', 'select', 'option', 'label', 'canvas', 'video', 'audio',
+    '[contenteditable]', '[role="button"]', '[role="tab"]', '[role="link"]', '[role="menuitem"]',
+    '[role="option"]', '[role="switch"]', '[role="checkbox"]', '[role="radio"]',
+    '[tabindex]:not([tabindex="-1"])', '[data-ui]:not(.math-render)',
+    'mark[data-id]', '.math.has-mark', '.dot', '.fig', '.case', '.artifact',
+    '.par-head', '.par-peek-bar', '.par-sent',
+  ].join(', ');
+  function isPageToggleTarget(target) {
+    if (!(target instanceof Element)) return false;
+    if (site.contains(target) || toggle.contains(target) || target.closest(NON_PAGE)) return false;
+    if (root.dataset.parallel === 'on') {
+      if (target.closest('.text.is-masked .par-maskable')) return false;
+      if (target.closest('.par-primary [data-at]')?.__parSents?.length) return false;
     }
+    if (!/^(auto|default|text)$/.test(getComputedStyle(target).cursor)) return false;
+    return target === root || target === document.body || Boolean(target.closest('.reader'));
+  }
+
+  // 点顶栏与子面板之外的正文/案面立即收起；顶栏收起时记录轻点，放手后在阅读页空白/正文处单击即展开。
+  let pageTap = null;
+  document.addEventListener('pointerdown', (e) => {
+    const target = e.target;
+    if (ctrl.state().open) {
+      pageTap = null;
+      if (closingPanelInTick) return;
+      if (site.contains(target) || toggle.contains(target) || target.closest?.('#toc, .pg-bar, .ask-dock, .toc-dock')) return;
+      const hadFocus = bar.contains(document.activeElement);
+      ctrl.outsideClick();
+      if (hadFocus && !ctrl.state().open && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      return;
+    }
+    if (
+      closingPanelInTick
+      || e.button
+      || !e.isPrimary
+      || e.metaKey
+      || e.ctrlKey
+      || e.shiftKey
+      || e.altKey
+      || zoomed()
+      || covered()
+      || getSelection()?.isCollapsed === false
+    ) {
+      pageTap = null;
+      return;
+    }
+    pageTap = { x: e.clientX, y: e.clientY, scrollY, type: e.pointerType };
   }, true);
+  document.addEventListener('pointercancel', () => { pageTap = null; }, true);
+  document.addEventListener('click', (e) => {
+    const from = pageTap;
+    pageTap = null;
+    if (!from || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!isPageTapGesture(from, { x: e.clientX, y: e.clientY, scrollY, clicks: e.detail }, { isPaged: paged() })) return;
+    if (ctrl.state().open || zoomed() || covered() || getSelection()?.isCollapsed === false) return;
+    if (!isPageToggleTarget(e.target)) return;
+    ctrl.toggleClick(scrollY);
+  });
 
   // Esc 收起顶栏（子面板或全屏模态开启时交给它们先处理）
   document.addEventListener('keydown', (e) => {

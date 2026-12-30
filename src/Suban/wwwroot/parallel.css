@@ -64,7 +64,7 @@ html[data-pure="1"] .open-parallel {
   html[data-parallel="on"] .incense-handle {
     display: none;
   }
-  /* 对照和翻页阅读都不留左侧的固定目录，由顶栏的目录图示唤出抽屉 */
+  /* 对照阅读不留左侧的固定目录，由顶栏的目录图示唤出抽屉；翻页阅读有页边固定按钮的改由它唤出，见 pager.css */
   html:is([data-parallel="on"], [data-flow="page"]) .open-toc {
     display: grid;
     margin-inline-start: auto;

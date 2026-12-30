@@ -6,11 +6,24 @@ export const MOBILE_CLOSE_SCROLL_PX = 40;
 export const QUIET_DOWN_PX = 64;
 export const QUIET_UP_PX = 20;
 export const TOP_SHOW_PX = 24;
+export const PAGE_TAP_MOVE_PX = 6;
+export const PAGE_TAP_SCROLL_PX = 4;
 export const HEADER_PANELS = new Set(['account', 'prefs', 'layers', 'toc']);
 
 export function isSameSpot(a, b, threshold = 6) {
   if (!a || !b) return false;
   return Math.hypot(a.x - b.x, a.y - b.y) < threshold;
+}
+
+export function isPageTapGesture(down, up, { isPaged = false } = {}) {
+  if (!down || !up) return false;
+  // 翻页阅读的触屏轻点由 pager.js 按左中右三区处理（两边翻页、中间出菜单），这里只接滚动阅读与鼠标单击。
+  if (isPaged && down.type !== 'mouse') return false;
+  // 鼠标双击是选词。手指连着点两下，浏览器也记成双击，但那是收起再展开，照样算。
+  if (down.type === 'mouse' && (up.clicks ?? 1) !== 1) return false;
+  if (Math.hypot(up.x - down.x, up.y - down.y) > PAGE_TAP_MOVE_PX) return false;
+  if (Math.abs((up.scrollY ?? 0) - (down.scrollY ?? 0)) > PAGE_TAP_SCROLL_PX) return false;
+  return true;
 }
 
 export function createChromeController({ schedule, cancel, onChange }) {

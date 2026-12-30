@@ -6,7 +6,7 @@
 import { draw, icon, sign } from './icon.js';
 import { get, set } from './store.js';
 import { flatRect, metrics, paged, rawTextNodes, rectOf } from './flow.js';
-import { createWheelTurner, firstIndex, flowOf, pageNumbers, pullOf, screenAt, tapZone } from './pager-core.js';
+import { createWheelTurner, firstIndex, flowOf, pageKeyAction, pageNumbers, pullOf, screenAt, tapZone } from './pager-core.js';
 import { hasBox, headerBottom } from './reader-ui.js';
 import { leaveMark, takeMark } from './progress.js';
 
@@ -569,11 +569,12 @@ function slides(el) {
   for (let x = el; x && x !== reader; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 && auto(x, 'overflowX')) return true;
   return false;
 }
-/** 指着的地方自己还能往这边上下滚。 */
-function scrolls(el, by) {
+/** 指着的地方自己还能往这边滚：上下，或左右。 */
+function scrolls(el, by, side = false) {
+  const [pos, size, whole, axis] = side ? ['scrollLeft', 'clientWidth', 'scrollWidth', 'overflowX'] : ['scrollTop', 'clientHeight', 'scrollHeight', 'overflowY'];
   for (let x = el; x && x !== reader && x !== document.body; x = x.parentElement) {
-    if (x.scrollHeight <= x.clientHeight + 1 || !auto(x, 'overflowY')) continue;
-    if (by > 0 ? x.scrollTop + x.clientHeight < x.scrollHeight - 1 : x.scrollTop > 0) return true;
+    if (x[whole] <= x[size] + 1 || !auto(x, axis)) continue;
+    if (by > 0 ? x[pos] + x[size] < x[whole] - 1 : x[pos] > 0) return true;
   }
   return false;
 }
@@ -587,18 +588,29 @@ function onWheel(e) {
   if (way) turn(way, { cross: false });
 }
 
-const KEYS = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 };
+const KEY_BLOCK_OVERLAY = [
+  '.ann-pop', '.tools:not(.notice)', '.sc-overlay',
+  '.account.open', '.toc.open', '.prefs-panel.open', '.layers-panel.open',
+].map((s) => `${s}:not([hidden])`).join(', ');
+const KEY_BLOCK_FOCUS = 'input, textarea, select, [contenteditable], [role="tablist"], [role="slider"], [role="radiogroup"], .dx-ma-stage, #toc, .ask, .insert-drawer, .slip, .pg-bar, .ann-pop, .tools';
+const keyBlocked = (el) => Boolean(
+  document.querySelector(open_)
+  || [...document.querySelectorAll(KEY_BLOCK_OVERLAY)].some(hasBox)
+  || el.closest?.(KEY_BLOCK_FOCUS),
+);
 addEventListener('keydown', (e) => {
-  if (!paged() || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!paged()) return;
   const el = document.activeElement ?? document.body;
-  if (aside(el) || el.closest('input, textarea, select, [contenteditable], [role="tablist"], .fig, .case, .artifact') || document.querySelector('dialog[open], .sc-overlay:not([hidden])')) return;
-  const way = e.key === ' ' ? (e.shiftKey ? -1 : 1) : e.shiftKey ? 0 : KEYS[e.key] ?? 0;
-  if (e.key === ' ' && el.closest('a, button, summary, [role="button"], [tabindex="0"]')) return;
-  if (/^Arrow(Up|Down)$/.test(e.key) && scrolls(el, way)) return;
-  if (way) turn(way, { cross: !e.repeat });
-  else if (e.key === 'Home') go(0);
-  else if (e.key === 'End') go(screens - 1);
-  else return;
+  if (keyBlocked(el)) return;
+  const down = /Down$/.test(e.key) ? 1 : -1;
+  const action = pageKeyAction(e, {
+    onControl: Boolean(el.closest?.('a, button, summary, [role="button"], [tabindex="0"]')),
+    scrollsX: /^Arrow(Left|Right)$/.test(e.key) && scrolls(el, e.key === 'ArrowRight' ? 1 : -1, true),
+    scrollsY: /^(Arrow|Page)(Up|Down)$/.test(e.key) && scrolls(el, down),
+  });
+  if (!action) return;
+  if (action.type === 'turn') turn(action.way, { cross: action.cross });
+  else go(action.edge === 'first' ? 0 : screens - 1);
   e.preventDefault();
 });
 
@@ -648,13 +660,19 @@ const headLine = make('div', 'pg-head');
 const footLine = make('div', 'pg-foot');
 for (const el of [headLine, footLine]) el.setAttribute('aria-hidden', 'true');
 const bookName = make('span', 'pg-book', { textContent: `《${text.dataset.name}》`, lang: text.lang });
-const openToc = document.querySelector('.open-toc');
+const tocTrigger = document.querySelector('.toc-dock') ?? document.querySelector('.open-toc');
 const placeName = make('button', 'plain pg-name', { type: 'button', tabIndex: -1, title: '目录', lang: text.lang });
-if (openToc?.popoverTargetElement) placeName.setAttribute('popovertarget', 'toc');
-else placeName.addEventListener('click', () => openToc?.click());
+if (tocTrigger?.popoverTargetElement) placeName.setAttribute('popovertarget', 'toc');
+else placeName.addEventListener('click', () => tocTrigger?.click());
 placeName.addEventListener('focus', () => { if (!placeName.matches(':focus-visible')) placeName.blur(); }); // 目录关上后焦点会还到这里，接着按空格要能翻页
 const back = sign('prev', '上一页', release(() => turn(-1)), 'pg-step is-prev');
 const onward = sign('next', '下一页', release(() => turn(1)), 'pg-step is-next');
+back.setAttribute('aria-keyshortcuts', 'ArrowLeft PageUp');
+onward.setAttribute('aria-keyshortcuts', 'ArrowRight PageDown');
+function labelStep(button, iconName, label, keyHint) {
+  draw(button, iconName, `${label}（${keyHint}）`);
+  button.setAttribute('aria-label', label);
+}
 
 const bar = make('div', 'pg-bar', { innerHTML: '<div class="pg-where"><b></b><span></span><button type="button" class="plain pg-back" hidden></button></div>' });
 bar.setAttribute('role', 'group');
@@ -683,8 +701,8 @@ function render() {
   footLine.replaceChildren(...pageNumbers(at, m.cols, pages).map((s) => make('span', '', { textContent: s })));
   back.disabled = !at && !prev;
   onward.disabled = at === screens - 1 && !next;
-  draw(back, 'prev', at || !prev ? '上一页' : unitOf(prev));
-  draw(onward, 'next', at < screens - 1 || !next ? '下一页' : unitOf(next));
+  labelStep(back, 'prev', at || !prev ? '上一页' : unitOf(prev), '←');
+  labelStep(onward, 'next', at < screens - 1 || !next ? '下一页' : unitOf(next), '→');
   track.max = String(screens);
   if (track.value !== String(at + 1)) track.value = String(at + 1);
   track.style.setProperty('--at', `${screens > 1 ? (at / (screens - 1)) * 100 : 100}%`);
