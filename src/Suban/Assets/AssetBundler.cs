@@ -211,6 +211,11 @@ public sealed partial class AssetBundler
     {
         if (!TryReadBytes(relativePath, out var raw))
             return fallbackUrl;
+        return RegisterBytes(raw, stem, ext, contentType, level);
+    }
+
+    public string RegisterBytes(byte[] raw, string stem, string ext, string contentType, CompressionLevel level = CompressionLevel.Fastest)
+    {
         var data = PreCompressed.From(raw, level);
         var fileName = $"{stem}.{data.Hash[..12]}.{ext}";
         var url = $"/assets/{fileName}";
