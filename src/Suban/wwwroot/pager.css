@@ -2,7 +2,7 @@
    html[data-flow="page"] 由 _ReadingAssets 的首屏脚本写上，pager.js 没起来就退回滚动。
    全部只在屏幕上用，打印照旧从上往下排。目录在宽屏退成抽屉，和对照共用 parallel.css 那一段。 */
 
-.pg-head, .pg-foot, .pg-bar, .pg-step, .pg-stops, .pg-pull { display: none; }
+.pg-head, .pg-foot, .pg-bar, .pg-step, .pg-stops, .pg-pull, .toc-dock { display: none; }
 
 /* 右上角的切换钮，和展开导航的角钮同一个样子，排在它下面；窄一点的窗口放在页头里，手机在「版式」里 */
 .flow-toggle { display: none; }
@@ -20,6 +20,21 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
 
 @media screen {
   html[data-flow="page"] { height: 100%; overflow: hidden; overscroll-behavior: none; scrollbar-gutter: auto; scroll-padding: 0; }
+  /* 翻页阅读的目录按钮固定在页边，不占顶栏位置 */
+  html[data-flow="page"] .open-toc { display: none; }
+  @media (min-width: 700px) {
+    html[data-flow="page"] .bar > .pages { margin-inline-end: auto; }
+    html[data-flow="page"] .bar > :is(.open-parallel, .open-layers, .open-flow, .open-prefs, .who) { margin-inline-start: 0; }
+  }
+  html[data-flow="page"] .toc-dock {
+    position: fixed; z-index: 2;
+    display: grid; place-items: center; width: 3rem; height: 3rem; padding: 0;
+    border: 1px solid var(--control-line); border-radius: 6px; background: var(--paper); color: inherit;
+    cursor: pointer;
+    transition: background-color 120ms var(--move), color 120ms var(--move), opacity 200ms var(--move);
+  }
+  @media (hover: hover) { html[data-flow="page"] .toc-dock:hover { background: var(--hover); } }
+  html[data-flow="page"] .toc-dock:active { background: var(--hover); }
   html[data-flow="page"] .reading {
     height: 100vh; height: var(--pg-h, 100dvh); min-height: 0; overflow: hidden;
     /* --pg-col 一栏最宽多少；--pg-x、--pg-w 纸的左边和纸宽，侧边的面板打开时让到右边；--pg-in 字到纸边，排一栏和排两栏各算各的 */
@@ -166,11 +181,12 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
   .pg-pull.is-prev { left: 0.75rem; }
   html[data-flow="page"] .pg-pull.is-ready { border-color: currentColor; color: var(--accent-text); }
 
-  /* ---- 触屏：不留角钮，点中间出上下栏；问 AI 跟着菜单出来 ---- */
+  /* ---- 触屏：不留角钮，点中间出上下栏；目录和问 AI 跟着菜单出来 ---- */
   @media (pointer: coarse), (hover: none) {
     html[data-flow="page"] .chrome-toggle:not(:focus-visible) { clip-path: inset(50%); }
-    html[data-flow="page"] .ask-dock { left: auto; right: max(1rem, env(safe-area-inset-right)); bottom: calc(env(safe-area-inset-bottom) + 6.25rem); }
-    html[data-flow="page"]:not([data-reader-chrome="open"]) .ask-dock:not(:focus-visible) { visibility: hidden; opacity: 0; }
+    html[data-flow="page"] :is(.ask-dock, .toc-dock) { left: auto; right: max(1rem, env(safe-area-inset-right)); bottom: calc(env(safe-area-inset-bottom) + 6.25rem); box-shadow: 0 8px 24px -10px var(--cast); }
+    html[data-flow="page"] .toc-dock:has(+ .ask-dock) { bottom: calc(env(safe-area-inset-bottom) + 9.75rem); }
+    html[data-flow="page"]:not([data-reader-chrome="open"]) :is(.ask-dock, .toc-dock):not(:focus-visible) { visibility: hidden; opacity: 0; }
     /* 折叠的那一行只有字能点，右边空着的地方留给翻页 */
     html[data-flow="page"] .text :is(.gloss, .commentaries) > summary { width: fit-content; }
   }
@@ -198,8 +214,9 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
     .pg-head .pg-name { cursor: pointer; pointer-events: auto; }
     .pg-head .pg-name:hover { color: var(--accent-text); }
     html[data-flow="page"] .pg-bar { display: none; }
-    html[data-flow="page"] .ask-dock { left: 3.25rem; bottom: 0; width: 2.75rem; height: 2.75rem; border-color: transparent; background: none; box-shadow: none; color: var(--ink-2); }
-    html[data-flow="page"] .ask-dock:hover { color: var(--accent-text); }
+    html[data-flow="page"] .toc-dock { left: 3.25rem; bottom: 0; width: 2.75rem; height: 2.75rem; border-color: transparent; background: none; box-shadow: none; color: var(--ink-2); }
+    html[data-flow="page"] .ask-dock { left: 6rem; bottom: 0; width: 2.75rem; height: 2.75rem; border-color: transparent; background: none; box-shadow: none; color: var(--ink-2); }
+    html[data-flow="page"] :is(.toc-dock, .ask-dock):hover { background: none; color: var(--accent-text); }
   }
 
   /* 宽屏：案上摊开的一本书。纸宽随窗口，两页各不少于十六个字，放不下就一页 */
@@ -233,8 +250,10 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
     html[data-flow="page"] .reading:has(.insert-tabs) .pg-step { top: 66%; }
     .pg-step.is-prev { left: calc(var(--pg-x) - 3.375rem); }
     .pg-step.is-next { right: calc(100vw - var(--pg-x) - var(--pg-w) - 3.375rem); }
-    html[data-flow="page"] .ask-dock { left: calc(var(--pg-x) - 4rem); bottom: var(--pg-gap); width: 3rem; height: 3rem; border-color: var(--control-line); background: var(--paper); color: inherit; }
-    html[data-flow="page"] .ask-dock:hover { background: var(--hover); color: inherit; }
+    html[data-flow="page"] :is(.toc-dock, .ask-dock) { left: calc(var(--pg-x) - 4rem); bottom: var(--pg-gap); width: 3rem; height: 3rem; border-color: var(--control-line); background: var(--paper); color: inherit; }
+    html[data-flow="page"] .toc-dock:has(+ .ask-dock) { bottom: calc(var(--pg-gap) + 3.5rem); }
+    html[data-flow="page"] .reader:has(> .ask:not([hidden])) .toc-dock { bottom: var(--pg-gap); }
+    html[data-flow="page"] :is(.toc-dock, .ask-dock):hover { background: var(--hover); color: inherit; }
     .pg-note { bottom: calc(var(--pg-gap) + 3.5rem); }
   }
   /* 每行排满整字，字和字上下对得齐。多留半个像素，免得算出来差一点点少排一个字。
@@ -254,7 +273,7 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html[data-flow="page"] :is(.pg-bar, .pg-head > *, .pg-step) { transition: none; }
+    html[data-flow="page"] :is(.pg-bar, .pg-head > *, .pg-step, .toc-dock) { transition: none; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .pg-note { animation: appear 160ms var(--move); }

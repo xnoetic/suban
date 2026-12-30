@@ -4,10 +4,13 @@ import {
   BAR_LEAVE_MS,
   EDGE_ENTER_MS,
   MOBILE_CLOSE_SCROLL_PX,
+  PAGE_TAP_MOVE_PX,
+  PAGE_TAP_SCROLL_PX,
   QUIET_DOWN_PX,
   QUIET_UP_PX,
   TOGGLE_HOVER_MS,
   createChromeController,
+  isPageTapGesture,
   isSameSpot,
 } from '../../../src/Suban/wwwroot/reader-chrome-core.js';
 
@@ -333,4 +336,37 @@ test('isSameSpot detects stationary pointer after Escape/close to suppress synth
   assert.equal(isSameSpot({ x: 1406, y: 36 }, { x: 1409, y: 39 }), true);
   assert.equal(isSameSpot({ x: 1406, y: 36 }, { x: 1400, y: 36 }), false);
   assert.equal(isSameSpot(null, { x: 1406, y: 36 }), false);
+});
+
+test('isPageTapGesture accepts mouse clicks in both modes and touch taps in scroll mode while filtering drags, scrolls, and paged touch', () => {
+  // 鼠标单击：滚动与翻页阅读都触发
+  assert.equal(
+    isPageTapGesture({ x: 400, y: 300, scrollY: 120, type: 'mouse' }, { x: 402, y: 301, scrollY: 120 }, { isPaged: false }),
+    true,
+  );
+  assert.equal(
+    isPageTapGesture({ x: 400, y: 300, scrollY: 0, type: 'mouse' }, { x: 400, y: 300, scrollY: 0 }, { isPaged: true }),
+    true,
+  );
+
+  // 触屏轻点：滚动阅读触发，翻页阅读让给 pager.js 的左中右三区处理
+  assert.equal(
+    isPageTapGesture({ x: 200, y: 300, scrollY: 50, type: 'touch' }, { x: 201, y: 302, scrollY: 50 }, { isPaged: false }),
+    true,
+  );
+  assert.equal(
+    isPageTapGesture({ x: 200, y: 300, scrollY: 0, type: 'touch' }, { x: 200, y: 300, scrollY: 0 }, { isPaged: true }),
+    false,
+  );
+
+  // 拖选文字或滚屏不误触发
+  assert.equal(
+    isPageTapGesture({ x: 400, y: 300, scrollY: 120, type: 'mouse' }, { x: 400 + PAGE_TAP_MOVE_PX + 1, y: 300, scrollY: 120 }, { isPaged: false }),
+    false,
+  );
+  assert.equal(
+    isPageTapGesture({ x: 400, y: 300, scrollY: 120, type: 'touch' }, { x: 400, y: 300, scrollY: 120 + PAGE_TAP_SCROLL_PX + 1 }, { isPaged: false }),
+    false,
+  );
+  assert.equal(isPageTapGesture(null, { x: 400, y: 300, scrollY: 0 }), false);
 });

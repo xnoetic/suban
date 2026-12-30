@@ -64,12 +64,12 @@ html[data-pure="1"] .open-parallel {
   html[data-parallel="on"] .incense-handle {
     display: none;
   }
-  /* 对照和翻页阅读都不留左侧的固定目录，由顶栏的目录图示唤出抽屉 */
-  html:is([data-parallel="on"], [data-flow="page"]) .open-toc {
+  /* 对照阅读不留左侧的固定目录，由顶栏的目录图示唤出抽屉；翻页阅读改由页边固定按钮唤出 */
+  html[data-parallel="on"] .open-toc {
     display: grid;
     margin-inline-start: auto;
   }
-  html:is([data-parallel="on"], [data-flow="page"]) .open-toc + :is(.open-parallel, .open-layers, .open-flow, .open-prefs, .who) {
+  html[data-parallel="on"] .open-toc + :is(.open-parallel, .open-layers, .open-flow, .open-prefs, .who) {
     margin-inline-start: 0;
   }
   html:is([data-parallel="on"], [data-flow="page"]) .toc-bar {

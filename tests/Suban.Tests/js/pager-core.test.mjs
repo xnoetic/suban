@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  columnsIn, createWheelTurner, firstIndex, flattenPoint, flattenRect, flowOf, pageNumbers, pullOf, screenAt, tapZone, unflattenRect,
+  columnsIn, createWheelTurner, firstIndex, flattenPoint, flattenRect, flowOf, pageKeyAction, pageNumbers, pullOf, screenAt, tapZone, unflattenRect,
 } from '../../../src/Suban/wwwroot/pager-core.js';
 import { DEFAULT_PREFS, normalizePrefs } from '../../../src/Suban/wwwroot/reader-prefs-core.js';
 
@@ -106,4 +106,40 @@ test('在头尾两页往外拖，横着拖够了才换卷', () => {
   assert.equal(pullOf(-80, 10), 1);
   assert.equal(pullOf(-36, 5), 0.5);
   assert.equal(pullOf(-80, 70), 0); // 斜着划的不算
+});
+
+test('翻页键盘快捷键：左右/上下箭头、PageUp/PageDown、空格、Home/End', () => {
+  assert.deepEqual(pageKeyAction({ key: 'ArrowRight' }), { type: 'turn', way: 1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'ArrowLeft' }), { type: 'turn', way: -1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'ArrowDown' }), { type: 'turn', way: 1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'ArrowUp' }), { type: 'turn', way: -1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'PageDown' }), { type: 'turn', way: 1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'PageUp' }), { type: 'turn', way: -1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: ' ' }), { type: 'turn', way: 1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: ' ', shiftKey: true }), { type: 'turn', way: -1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'Home' }), { type: 'edge', edge: 'first' });
+  assert.deepEqual(pageKeyAction({ key: 'End' }), { type: 'edge', edge: 'last' });
+
+  // 按住不放不跨卷
+  assert.deepEqual(pageKeyAction({ key: 'ArrowRight', repeat: true }), { type: 'turn', way: 1, cross: false });
+  assert.deepEqual(pageKeyAction({ key: ' ', repeat: true }), { type: 'turn', way: 1, cross: false });
+
+  // 焦点在普通按钮/链接上时：左右箭头照样翻页，空格留给控件自身触发
+  assert.deepEqual(pageKeyAction({ key: 'ArrowRight' }, { onControl: true }), { type: 'turn', way: 1, cross: true });
+  assert.deepEqual(pageKeyAction({ key: 'ArrowLeft' }, { onControl: true }), { type: 'turn', way: -1, cross: true });
+  assert.equal(pageKeyAction({ key: ' ' }, { onControl: true }), null);
+
+  // 内部可竖滚的容器让出上下箭头，不拦左右箭头
+  assert.equal(pageKeyAction({ key: 'ArrowDown' }, { scrollsY: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowUp' }, { scrollsY: true }), null);
+  assert.deepEqual(pageKeyAction({ key: 'ArrowRight' }, { scrollsY: true }), { type: 'turn', way: 1, cross: true });
+
+  // 修饰键、组合输入、已被拦截事件一律忽略
+  assert.equal(pageKeyAction({ key: 'ArrowRight', metaKey: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowLeft', ctrlKey: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowLeft', altKey: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowRight', shiftKey: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowRight', isComposing: true }), null);
+  assert.equal(pageKeyAction({ key: 'ArrowRight', defaultPrevented: true }), null);
+  assert.equal(pageKeyAction({ key: 'Enter' }), null);
 });

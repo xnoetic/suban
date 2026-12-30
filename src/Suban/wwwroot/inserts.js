@@ -126,7 +126,7 @@ if (text && page && metaEl) {
       }
       if (drawer.hidden) return;
       // 宽屏借用目录栏。正文与旁批都留在原处，便于边读边对照。
-      if (toc) toc.inert = !mobileQuery.matches;
+      if (toc) toc.inert = !mobileQuery.matches && !paged();
       const beside = paged() && !mobileQuery.matches ? Math.min(416, innerWidth * 0.36) : 0;
       drawer.style.setProperty('--insert-space', `${beside || text.getBoundingClientRect().left - 32}px`);
       makeRoom(beside && beside + 16);

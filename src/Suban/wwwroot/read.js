@@ -110,10 +110,17 @@ function place() {
 
 // 窄屏上目录占满一屏，选了一项就收起；打开时先看到正在读的那一篇；同时兼容不支持原生 [popover] 的旧版 iOS。
 const tocNative = 'popover' in HTMLElement.prototype && typeof toc.showPopover === 'function' && CSS.supports?.('selector(:popover-open)');
-const openToc = document.querySelector('.open-toc');
+const tocTriggers = [...document.querySelectorAll('.open-toc, .toc-dock')];
+const tocDock = document.querySelector('.toc-dock');
 const shutToc = toc.querySelector('.shut');
+let lastTocTrigger = null;
+let dockOpenedByPointer = false;
 closeOnOtherPanel('toc', () => setToc(false));
-function setToc(open) {
+function syncTocExpanded(open) {
+  for (const btn of tocTriggers) btn.setAttribute('aria-expanded', String(open));
+}
+function setToc(open, trigger = null) {
+  if (open && trigger) lastTocTrigger = trigger;
   if (tocNative) {
     if (open) { if (!toc.matches(':popover-open')) toc.showPopover(); }
     else if (toc.matches(':popover-open')) toc.hidePopover();
@@ -122,29 +129,52 @@ function setToc(open) {
   if (open) openPanel('toc');
   toc.classList.toggle('open', open);
   document.body.classList.toggle('toc-open', open);
-  openToc?.setAttribute('aria-expanded', String(open));
+  syncTocExpanded(open);
   setPanelOpen('toc', open);
   if (open) { reveal(here()); place(); shutToc.focus({ preventScroll: true }); }
 }
-openToc?.setAttribute('aria-expanded', 'false');
+syncTocExpanded(false);
 toc.addEventListener('click', (e) => { if (e.target.closest('a')) setToc(false); });
 // 原生 popover 不会拦住 Tab。焦点离开全屏或对照抽屉目录时，先让出它要去的位置。
 toc.addEventListener('focusout', (e) => {
   if (e.relatedTarget && !toc.contains(e.relatedTarget) && (matchMedia('(max-width: 999px)').matches || paged() || document.documentElement.dataset.parallel === 'on'))
     setToc(false);
 });
+// 翻页阅读用鼠标点固定目录钮后关上目录，焦点会还给它，清掉免得按空格又打开目录；键盘走上去的不清。
+tocDock?.addEventListener('pointerdown', () => { dockOpenedByPointer = true; });
+tocDock?.addEventListener('keydown', () => { dockOpenedByPointer = false; });
+tocDock?.addEventListener('focus', () => {
+  if (!paged()) return;
+  if (dockOpenedByPointer || !tocDock.matches(':focus-visible')) {
+    dockOpenedByPointer = false;
+    tocDock.blur();
+  }
+});
 if (tocNative) {
   toc.addEventListener('beforetoggle', (e) => { if (e.newState === 'open') openPanel('toc'); });
   toc.addEventListener('toggle', (e) => {
     const open = e.newState === 'open';
-    openToc?.setAttribute('aria-expanded', String(open));
+    syncTocExpanded(open);
     setPanelOpen('toc', open);
     if (open) { reveal(here()); place(); shutToc.focus({ preventScroll: true }); }
   });
 } else {
-  openToc?.addEventListener('click', () => setToc(!toc.classList.contains('open')));
+  for (const btn of tocTriggers) {
+    btn.addEventListener('click', () => setToc(!toc.classList.contains('open'), btn));
+  }
   shutToc?.addEventListener('click', () => setToc(false));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && toc.classList.contains('open')) { setToc(false); openToc?.focus(); } });
+  document.addEventListener('pointerdown', (e) => {
+    if (!toc.classList.contains('open')) return;
+    if (toc.contains(e.target) || tocTriggers.some((b) => b.contains(e.target))) return;
+    setToc(false);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && toc.classList.contains('open')) {
+      setToc(false);
+      if (!dockOpenedByPointer) (lastTocTrigger ?? tocTriggers[0])?.focus();
+      dockOpenedByPointer = false;
+    }
+  });
 }
 matchMedia('(min-width: 1000px)').addEventListener('change', () => setToc(false));
 document.addEventListener('dengxia:flow-change', () => { setToc(false); follow(); });

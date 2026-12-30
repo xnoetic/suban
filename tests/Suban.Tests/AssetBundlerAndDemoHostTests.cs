@@ -24,12 +24,17 @@ public sealed class AssetBundlerAndDemoHostTests(WebApplicationFactory<Program> 
         Assert.Equal(HttpStatusCode.OK, cssRes.StatusCode);
         Assert.Equal("text/css", cssRes.Content.Headers.ContentType?.MediaType);
         Assert.Contains("immutable", cssRes.Headers.CacheControl?.ToString() ?? "");
+        var cssBody = await cssRes.Content.ReadAsStringAsync();
+        Assert.Contains("html[data-flow=\"page\"] .toc-dock", cssBody);
+        Assert.Contains("html[data-flow=\"page\"] .open-toc { display: none; }", cssBody);
 
         var jsRes = await client.GetAsync(assets.Js("reader"));
         Assert.Equal(HttpStatusCode.OK, jsRes.StatusCode);
         var jsBody = await jsRes.Content.ReadAsStringAsync();
         Assert.Contains("__dengxiaPager", jsBody);
         Assert.Contains("__dengxiaMarks", jsBody);
+        Assert.Contains("aria-keyshortcuts", jsBody);
+        Assert.Contains("isPageTapGesture", jsBody);
 
         var katexRes = await client.GetAsync(assets.KatexCssUrl);
         Assert.Equal(HttpStatusCode.OK, katexRes.StatusCode);
@@ -67,6 +72,7 @@ public sealed class AssetBundlerAndDemoHostTests(WebApplicationFactory<Program> 
 
         Assert.Contains(expectedClass, html);
         Assert.Contains(expectedMarker, html);
+        Assert.Contains("class=\"toc-dock\" popovertarget=\"toc\"", html);
         Assert.Contains("id=\"reader-meta\"", html);
         Assert.DoesNotContain("))</script>", html);
         Assert.Contains("data-reader-prefs", html.Replace("r.dataset.readerPrefs", "data-reader-prefs"));
