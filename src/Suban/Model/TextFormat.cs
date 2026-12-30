@@ -29,12 +29,91 @@ public static partial class TextFormat
         if (!title.Success)
             throw new InvalidDataException($"{file} 开头没有书名。");
 
-        var headings = 0;
-        var blocks = chunks.Skip(1).SelectMany<string, Block>(c =>
-            c.StartsWith('#')
-                ? [new Heading($"p{++headings}", c.TakeWhile(x => x == '#').Count(), c.TrimStart('#').Trim())]
-                : notesInline ? SplitNotes(c) : [Classify(c)]);
+        var blocks = Body(chunks.Skip(1), c => notesInline ? SplitNotes(c) : [Classify(c)]);
         return new Volume(Path.GetFileNameWithoutExtension(file), title.Groups[1] is { Length: > 0 } t ? t.Value : "全书", [.. Place(blocks)]);
+    }
+
+    /// <summary>
+    /// 逐段解析正文。标题按出现次序编号；「::: 诗」「::: 剧本」与「:::」之间的段落按诗节、话剧排，
+    /// 这两行是排版标记，和「---」一样不计入原文；其余段落交给 <paramref name="plain"/>。
+    /// </summary>
+    internal static IEnumerable<Block> Body(IEnumerable<string> chunks, Func<string, IEnumerable<Block>> plain)
+    {
+        var headings = 0;
+        var region = ReadingProfile.Auto;
+        foreach (var c in chunks.SelectMany(SplitFences))
+        {
+            if (Fence(c) is { } fence)
+            {
+                region = fence;
+                continue;
+            }
+            if (c.StartsWith('#'))
+            {
+                yield return new Heading($"p{++headings}", c.TakeWhile(x => x == '#').Count(), c.TrimStart('#').Trim());
+                continue;
+            }
+            // 诗和剧本中间的旁注、脚注仍是注，照常挂到前一段。
+            var blocks = region == ReadingProfile.Auto ? plain(c)
+                : c == "---" || TextbookFootnotes.LooksLikeNote(c) ? [Classify(c)]
+                : region == ReadingProfile.Poetry ? [PoetryBlock(c)]
+                : SpokenLines(c);
+            foreach (var b in blocks) yield return b;
+        }
+    }
+
+    /// <summary>区块标记的种类：开头是诗或剧本，收尾是 <see cref="ReadingProfile.Auto"/>；不是标记则为 null。</summary>
+    private static ReadingProfile? Fence(string line)
+    {
+        if (!line.StartsWith(":::", StringComparison.Ordinal)) return null;
+        return line[3..].Trim() switch
+        {
+            "" => ReadingProfile.Auto,
+            "诗" or "詩" or "诗词" or "詩詞" or "poetry" => ReadingProfile.Poetry,
+            "剧本" or "劇本" or "戏剧" or "戲劇" or "drama" => ReadingProfile.Drama,
+            _ => null,
+        };
+    }
+
+    /// <summary>标记紧贴着正文写、中间没有空行时，也把它单独拆出来。</summary>
+    private static IEnumerable<string> SplitFences(string chunk)
+    {
+        if (!chunk.Contains(":::", StringComparison.Ordinal)) return [chunk];
+        var parts = new List<string>();
+        var held = new List<string>();
+        void Flush()
+        {
+            if (held.Count > 0) parts.Add(string.Join('\n', held));
+            held.Clear();
+        }
+        foreach (var line in chunk.Split('\n'))
+        {
+            if (Fence(line) is null)
+            {
+                held.Add(line);
+                continue;
+            }
+            Flush();
+            parts.Add(line);
+        }
+        Flush();
+        return parts;
+    }
+
+    /// <summary>几句台词只隔一个换行时拆成各自一段。段与段之间本来就占一字，拆开不改变字位。</summary>
+    private static IEnumerable<Block> SpokenLines(string chunk)
+    {
+        var lines = chunk.Split('\n');
+        return lines.Length > 1 && lines.All(l => DramaStageCue().IsMatch(l) || SplitSpeaker(l) is not null)
+            ? lines.Select(DramaBlock)
+            : [DramaBlock(chunk)];
+    }
+
+    /// <summary>台词开头的角色名（「周萍　」「HAMLET: 」），连同后面的分隔符一起；认不出则为 null。</summary>
+    public static string? SplitSpeaker(string line)
+    {
+        var m = Speaker().Match(line);
+        return m.Success ? m.Groups[1].Value : null;
     }
 
     public static IEnumerable<Block> Place(IEnumerable<Block> blocks)
@@ -110,7 +189,7 @@ public static partial class TextFormat
     }
 
     public static List<string> Chunks(string text) =>
-        [.. text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim('\n')).Where(c => c != "")];
+        [.. text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim('\n')).Where(c => c != "")];
 
     /// <summary>按空行分段并保留每段首行在原文里的 1-based 行号，分段结果与 <see cref="Chunks"/> 逐段一致。</summary>
     internal static List<Chunk> ChunksWithLines(string raw)
@@ -190,10 +269,35 @@ public static partial class TextFormat
             Add(first.Line, "empty_volume", "卷首标题之后没有任何正文段落。", "在标题后空一行，补上正文内容。");
 
         // 2. 逐段检查格式问题
+        var openFence = 0;
         for (var ci = 1; ci < chunks.Count && issues.Count < MaxCheckIssues; ci++)
         {
             var c = chunks[ci];
             var chunkLines = c.Text.Split('\n');
+
+            // 诗、剧本区块标记
+            for (var li = 0; li < chunkLines.Length; li++)
+            {
+                if (!chunkLines[li].StartsWith(":::", StringComparison.Ordinal)) continue;
+                var at = c.Line + li;
+                switch (Fence(chunkLines[li]))
+                {
+                    case null:
+                        Add(at, "bad_region", "「:::」后面只能写「诗」或「剧本」。", "改成「::: 诗」或「::: 剧本」，区块结束处单独写一行「:::」。");
+                        break;
+                    case ReadingProfile.Auto:
+                        if (openFence == 0)
+                            Add(at, "bad_region", "这里的「:::」没有对应的开头。", "在这一段前面补上「::: 诗」或「::: 剧本」，或删掉这一行。");
+                        openFence = 0;
+                        break;
+                    default:
+                        if (openFence > 0)
+                            Add(openFence, "bad_region", "这个区块没有写结尾就开始了下一个。", "在区块结束处单独写一行「:::」。");
+                        openFence = at;
+                        break;
+                }
+            }
+            if (chunkLines.All(l => Fence(l) is not null)) continue;
 
             // 代码块
             if (c.Text.StartsWith("```", StringComparison.Ordinal) || c.Text.StartsWith("~~~", StringComparison.Ordinal))
@@ -260,6 +364,9 @@ public static partial class TextFormat
             // 括号配对与嵌套（全角双行小字）
             CheckParens(c, Add);
         }
+
+        if (openFence > 0)
+            Add(openFence, "bad_region", "这个区块一直到卷末都没有结尾。", "在区块结束处单独写一行「:::」。");
 
         // 3. 字数与空正文检查（用实际解析结果核算）
         Volume? parsed = null;
@@ -443,81 +550,45 @@ public static partial class TextFormat
             startIdx = 1;
         }
 
-        var headings = 0;
-        var raw = new List<Block>();
-        for (var i = startIdx; i < chunks.Count; i++)
+        var raw = Body(chunks.Skip(startIdx), c => profile switch
         {
-            var c = chunks[i];
-            if (c.StartsWith('#'))
-            {
-                raw.Add(new Heading($"p{++headings}", c.TakeWhile(x => x == '#').Count(), c.TrimStart('#').Trim()));
-                continue;
-            }
-
-            if (profile == ReadingProfile.Poetry)
-            {
-                if (c.StartsWith("> ", StringComparison.Ordinal))
-                {
-                    var qLines = c.Split('\n').Select(l => l.StartsWith("> ", StringComparison.Ordinal) ? l[2..] : l.TrimStart('>').TrimStart()).ToArray();
-                    raw.Add(new Stanza(qLines));
-                    continue;
-                }
-                if (c.StartsWith('|'))
-                {
-                    raw.Add(Classify(c));
-                    continue;
-                }
-                var lines = c.Split('\n');
-                if (lines.Length >= 2)
-                {
-                    // 散曲曲牌首行如「【仙吕·赏花时】」自动作为节题
-                    if (AriaHeader().IsMatch(lines[0]) && lines.Length > 1)
-                        raw.Add(new Stanza(lines[1..], lines[0].Trim()));
-                    else
-                        raw.Add(new Stanza(lines));
-                }
-                else
-                {
-                    raw.Add(new Stanza(lines));
-                }
-                continue;
-            }
-
-            if (profile == ReadingProfile.Drama)
-            {
-                if (DramaStageCue().IsMatch(c))
-                {
-                    raw.Add(new DramaCue(c));
-                    continue;
-                }
-                var ariaMatch = DramaAriaPrefix().Match(c);
-                if (ariaMatch.Success)
-                {
-                    raw.Add(new DramaLine(ariaMatch.Groups[2].Value.Trim(), ariaMatch.Groups[1].Value, IsVerse: true));
-                    continue;
-                }
-                if (c.StartsWith("> ", StringComparison.Ordinal))
-                {
-                    raw.Add(new DramaLine(c[2..], null, IsVerse: true));
-                    continue;
-                }
-                raw.Add(new DramaLine(c, null, IsVerse: c.Contains('\n')));
-                continue;
-            }
-
-            if (notesInline)
-                raw.AddRange(SplitNotes(c));
-            else
-                raw.Add(Classify(c));
-        }
+            ReadingProfile.Poetry => [PoetryBlock(c)],
+            ReadingProfile.Drama => [DramaBlock(c)],
+            _ => notesInline ? SplitNotes(c) : [Classify(c)],
+        });
 
         return new Volume(slug, string.IsNullOrWhiteSpace(resolvedTitle) ? "正文" : resolvedTitle, [.. Place(raw)]);
+    }
+
+    private static Block PoetryBlock(string c)
+    {
+        if (c.StartsWith("> ", StringComparison.Ordinal))
+            return new Stanza([.. c.Split('\n').Select(l => l.StartsWith("> ", StringComparison.Ordinal) ? l[2..] : l.TrimStart('>').TrimStart())]);
+        if (c.StartsWith('|')) return Classify(c);
+        var lines = c.Split('\n');
+        // 散曲曲牌首行如「【仙吕·赏花时】」自动作为节题
+        return lines.Length > 1 && AriaHeader().IsMatch(lines[0])
+            ? new Stanza(lines[1..], lines[0].Trim())
+            : new Stanza(lines);
+    }
+
+    private static Block DramaBlock(string c)
+    {
+        if (DramaStageCue().IsMatch(c)) return new DramaCue(c);
+        var aria = DramaAriaPrefix().Match(c);
+        if (aria.Success) return new DramaLine(aria.Groups[2].Value.Trim(), aria.Groups[1].Value, IsVerse: true);
+        return c.StartsWith("> ", StringComparison.Ordinal)
+            ? new DramaLine(c[2..], null, IsVerse: true)
+            : new DramaLine(c, null, IsVerse: c.Contains('\n'));
     }
 
     [GeneratedRegex(@"^【[^】]+】$")]
     private static partial Regex AriaHeader();
 
-    [GeneratedRegex(@"^(?:〔[^〕]+〕|（[^（）]+）)$")]
+    [GeneratedRegex(@"^([^\s，。、；：:！？…（）()〔〕“”「」《》]{1,8}(?:　+|[：:]\s*)|[A-Z][A-Za-z.’' \-]{0,24}:\s+)(?=\S)")]
+    private static partial Regex Speaker();
+
+    [GeneratedRegex(@"^(?:〔[^〕]+〕|（[^（）]+）|［[^］]+］|\[[^\]]+\])$")]
     private static partial Regex DramaStageCue();
 
     [GeneratedRegex(@"^(?:\*\*)?(【[^】]+】)(?:\*\*)?\s*(.+)$", RegexOptions.Singleline)]

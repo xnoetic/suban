@@ -1,5 +1,5 @@
 /* 素版 · 戏剧与曲艺排版（元杂剧、明清传奇、古希腊悲剧、莎剧）
-   仅使用 site.css 明暗变量，唱词、宾白与科介层次清晰。 */
+   仅使用 tokens.css 明暗变量，唱词、宾白与科介层次清晰。 */
 
 .text.drama {
   text-indent: 0;
@@ -22,7 +22,7 @@
 
 .text .drama-line.is-verse {
   padding-left: 1.25em;
-  border-left: 2px solid color-mix(in oklch, var(--line) 85%, transparent);
+  border-left: 2px solid color-mix(in oklch, var(--grid-line) 85%, transparent);
 }
 
 .text .drama-aria {
@@ -31,4 +31,9 @@
   font-weight: 600;
   color: var(--accent-text);
   letter-spacing: 0.04em;
+}
+
+.text .drama-speaker {
+  font-weight: 600;
+  color: var(--accent-text);
 }

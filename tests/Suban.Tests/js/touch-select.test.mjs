@@ -148,3 +148,22 @@ test('links inside the text never stand in the way of selecting it', () => {
   assert.match(marksJs, /'pointerup', 'pointercancel', 'blur'/);
   assert.match(marksJs, /!getSelection\(\)\.isCollapsed && e\.target\.closest\('\.text-link'\)\) \{ e\.preventDefault\(\)/);
 });
+
+test('ruby readings and hidden quote marks keep their place in the text but stay out of selection geometry', () => {
+  const marksJs = readFileSync(new URL('../../../src/Suban/wwwroot/marks.js', import.meta.url), 'utf8');
+
+  assert.match(marksJs, /function isHiddenRaw[\s\S]{0,200}?\.quote-raw/);
+  assert.match(marksJs, /closest\('rt, rp'\)/);
+  assert.match(marksJs, /function charRectOf\(entry\) \{\s*if \(isRubyReading\(entry\.node\)\) return null;/);
+  assert.match(marksJs, /\.text-link, ruby'\)\) outer/);
+});
+
+test('hitTestChar reaches characters on both sides of a reading that has no rectangle of its own', () => {
+  // 「登楼踌躇（chóuchú）良久」：读音和括号共 9 字，不给矩形
+  const row = makeGrid(6, 6);
+  const rectAt = (i) => (i < 4 ? row[i] : i < 13 ? null : row[i - 9]);
+  assert.equal(hitTestChar(15, rectAt, 25, 112), 0);
+  assert.equal(hitTestChar(15, rectAt, 85, 112), 3);
+  assert.equal(hitTestChar(15, rectAt, 105, 112), 13);
+  assert.equal(hitTestChar(15, rectAt, 125, 112), 14);
+});

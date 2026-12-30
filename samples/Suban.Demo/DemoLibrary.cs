@@ -15,6 +15,7 @@ public sealed class DemoLibrary
             BuildClassical(),
             BuildNovel(),
             BuildModern(),
+            BuildTextbook(),
             BuildPoetry(),
             BuildDrama(),
             BuildMultilingual(),
@@ -106,6 +107,126 @@ public sealed class DemoLibrary
             Profile = ReadingProfile.ModernProse,
             Cover = Covers.ForWork("modern-demo", "现代著作示例", "dai"),
             Volumes = [vol],
+        };
+    }
+
+    // 教材与外语排版示例：正文是素版自写的例句，诗与台词取公有领域作品。
+    private static Book BuildTextbook()
+    {
+        var chinese = """
+# 第一课 登高望远
+
+## 预习
+
+朗读下面这首诗，想一想诗人站在哪里。
+
+::: 诗
+白日依山尽，
+黄河入海流。
+欲穷千里目，
+更上一层楼。
+:::
+
+「鹳（guàn）雀楼」在今山西永济，登楼的人踌躇（chóuchú）良久才下来。
+
+> 前两句写所见，
+> 后两句写所想。
+
+### 读读写写
+
+依傍　穷尽　踌躇（chóuchú）　苍茫　巍峨　鹳（guàn）雀　登临　眺望
+
+### 小剧场
+
+::: 剧本
+〔黄昏，楼上。风很大。〕
+甲　你看，河水到了那边就不见了。
+乙　（扶着栏杆）再上一层，还看得见。
+〔两人上楼。〕
+:::
+
+### 问题思考
+
+诗里哪两个字写出了河水的去向？
+
+换成别的字行不行？说说你的理由。
+
+（1）「依」换成「沿」，读起来有什么不同？
+
+（2）「入」换成「到」呢？
+
+### 作者简介
+
+王之涣，盛唐诗人，今存诗六首。
+
+## 例题 1
+
+一座楼高 $h$，登上一层后视线抬高 $\Delta h$。
+
+解：设原来能看到 $d$ 远。
+
+证明：视线抬高后，地平线随之后移。
+
+所以站得越高，看得越远。
+
+## 练习（1）
+
+1. 默写全诗。
+
+A. 仄起
+
+B. 平起
+""";
+        var foreign = """
+# 第二课 Greetings　あいさつ　Приветствие
+
+## Vocabulary and grammar
+
+put　/pʊt/　v. 放；安置
+
+greeting　/ˈɡriːtɪŋ/　n. 问候；招呼（见面时说的第一句话，也可以写在信的开头）
+
+1 Listen and read.
+
+Anna: Good morning, Li Ming. How are you today?
+
+Li Ming：I'm fine, thank you. And you?
+
+1a Read the conversation again and answer the questions about their morning.
+
+When people meet for the first time they usually shake hands and tell each other their names. An unhurried greeting makes the conversation that follows considerably easier.
+
+| 单词 | 音标 | 词性 | 释义 | 页码 |
+| morning | /ˈmɔːnɪŋ/ | n. | 早晨；上午 | p. 2 |
+| usually | /ˈjuːʒuəli/ | adv. | 通常；经常 | p. 12 |
+
+## 日语
+
+田中：こんにちは。これは家族の写真（しゃしん）です。
+
+学生：きれいな写真ですね。国語（こくご）の先生はどの方ですか。
+
+私は毎朝六時に起きて、学校へ行く前に食べ物（たべもの）を買います。
+
+「写真」这个词在日语里是「照片」的意思。
+
+## 俄语
+
+А́нна: Здра́вствуйте! Как вас зову́т?
+
+Ива́н: Меня́ зову́т Ива́н. О́чень прия́тно.
+""";
+        return new Book("textbook-demo", "现代", "教材排版示例", "素版编", "更上一层楼", "课内诗与剧本、注音、词表、例题步骤与英日俄文排版示例。", "示例文本")
+        {
+            Era = "现代",
+            Original = Script.Hans,
+            Profile = ReadingProfile.ModernProse,
+            Cover = Covers.ForWork("textbook-demo", "教材排版示例", "dai"),
+            Volumes =
+            [
+                TextFormat.ReadVolume("01.md", chinese, notesInline: false),
+                TextFormat.ReadVolume("02.md", foreign, notesInline: false),
+            ],
         };
     }
 

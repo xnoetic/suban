@@ -19,6 +19,22 @@ public enum ReadingProfile
     Multilingual = 6,
 }
 
+/// <summary>正文的简繁转换策略。书名、介绍等用中文写的说明不受影响。</summary>
+public enum ScriptPolicy
+{
+    /// <summary>照常转换，自动避开带假名的句子。</summary>
+    Auto = 0,
+
+    /// <summary>
+    /// 中外文混排的教材：没有假名的「写真」「駅」也可能是日文，只转换含中文独有字形（如「这」「说」）的句子。
+    /// 用于简体底本；繁体字大多也在日文字集里，繁体底本请用 <see cref="Auto"/> 或 <see cref="Preserve"/>。
+    /// </summary>
+    MixedForeign = 1,
+
+    /// <summary>外文原典：正文一个字也不换。</summary>
+    Preserve = 2,
+}
+
 /// <summary>节选里互动图放在哪一段后面。</summary>
 public sealed record Placement(string Section, string After, string Kind);
 
@@ -52,6 +68,9 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
 
     /// <summary>显式文体档位；为 <see cref="ReadingProfile.Auto"/> 时由朝代与分类自动推导。</summary>
     public ReadingProfile Profile { get; init; } = ReadingProfile.Auto;
+
+    /// <summary>正文的简繁转换策略，默认自动保护带假名的日文句子。</summary>
+    public ScriptPolicy ScriptPolicy { get; init; } = ScriptPolicy.Auto;
 
     /// <summary>实际生效的文体档位。</summary>
     public ReadingProfile EffectiveProfile => Profile != ReadingProfile.Auto
@@ -101,7 +120,15 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
     public Book In(string lang, ScriptTables scripts)
     {
         string Ours(string s) => lang == Script.Hans ? s : scripts.Convert(s, lang);
-        string Text(string s) => lang == Original ? s : scripts.Convert(s, lang);
+        var keep = lang == Original || ScriptPolicy == ScriptPolicy.Preserve;
+        string Text(string s) => keep ? s : scripts.Convert(s, lang, ScriptPolicy == ScriptPolicy.MixedForeign);
+        // 词汇表的「写真 | しゃしん | 照片」：单看「写真」一格认不出是日文，要看同一行。
+        string[] Row(string[] row)
+        {
+            if (keep) return row;
+            var mixed = ScriptPolicy == ScriptPolicy.MixedForeign || row.Any(c => ForeignText.HasKana(c));
+            return [.. row.Select(c => scripts.Convert(c, lang, mixed))];
+        }
         // 简体底本的异文引的是繁体本子，两种字体混在一起，所以哪一种都要换。
         string Variant(string s) => lang == Original && lang == Script.Hant ? s : scripts.ConvertVariants(s, lang);
         Block One(Block block) => block switch
@@ -112,13 +139,13 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
             Paragraph p => p with { Text = Text(p.Text) },
             Gloss g => g with { Paragraphs = [.. g.Paragraphs.Select(Ours)] },
             Case c => c with { Pillars = [.. c.Pillars.Select(Text)], Luck = [.. c.Luck.Select(Text)] },
-            Table t => t with { Rows = [.. t.Rows.Select(row => row.Select(Text).ToArray())] },
+            Table t => t with { Rows = [.. t.Rows.Select(Row)] },
             CommentaryGroup cm => Commentaries.ConvertGroup(cm, lang, scripts),
             Stanza st => st with { Label = st.Label is null ? null : Text(st.Label), Lines = [.. st.Lines.Select(Text)] },
             DramaCue dc => dc with { Text = Text(dc.Text) },
             DramaLine dl => dl with { Aria = dl.Aria is null ? null : Text(dl.Aria), Text = Text(dl.Text) },
             Illustration il => il with { Alt = Ours(il.Alt), Caption = il.Caption is null ? null : Ours(il.Caption) },
-            CustomBlock cb => cb.ConvertScript(Text, Ours, lang == Original),
+            CustomBlock cb => cb.ConvertScript(Text, Ours, keep),
             _ => block,
         };
 
@@ -395,7 +422,7 @@ public sealed partial class Library
                 ?? throw new InvalidDataException($"{Where()}没有标明卷次，或那一卷不存在。");
 
             var variants = Variants().Match(chunks[^1]);
-            var blocks = chunks.Skip(1).SkipLast(variants.Success ? 1 : 0).Select(TextFormat.Classify).ToList();
+            var blocks = TextFormat.Body(chunks.Skip(1).SkipLast(variants.Success ? 1 : 0), c => [TextFormat.Classify(c)]).ToList();
             var first = -1;
             var last = 0;
             for (var k = 0; k < blocks.Count; k++)

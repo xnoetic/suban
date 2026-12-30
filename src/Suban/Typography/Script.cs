@@ -64,25 +64,67 @@ public sealed partial class ScriptTables
     public static ScriptTables FromDirectory(string dir) =>
         Load(File.ReadAllText(Path.Combine(dir, "hant-hans.txt")), File.ReadAllText(Path.Combine(dir, "hans-hant.txt")));
 
-    public string Convert(string text, string lang)
+    /// <summary>
+    /// 换成简体或繁体。夹着日文的一行不整行换：带假名的分句原样留着，其余分句里有中文独有的字才换，
+    /// 所以「写真」不会变成「寫真」，同一行里的中文讲解照常变繁体。
+    /// </summary>
+    public string Convert(string text, string lang) => Convert(text, lang, mixed: false);
+
+    /// <summary><paramref name="mixed"/> 表示上下文里有日文（同一行表格、外语教材）：没有假名也不能断定是中文。</summary>
+    internal string Convert(string text, string lang, bool mixed)
     {
         if (string.IsNullOrEmpty(text)) return text;
         var table = lang == Script.Hans ? _toHans : _toHant;
-        if (!ContainsKana(text)) return table.Apply(text);
-        if (!text.Contains('\n')) return text;
-        var lines = text.Split('\n');
-        for (var i = 0; i < lines.Length; i++)
-            if (!ContainsKana(lines[i])) lines[i] = table.Apply(lines[i]);
-        return string.Join('\n', lines);
+        if (!mixed && !ForeignText.HasKana(text)) return table.Apply(text);
+
+        var result = new StringBuilder(text.Length);
+        for (var at = 0; at < text.Length;)
+        {
+            var end = text.IndexOf('\n', at);
+            end = end < 0 ? text.Length : end + 1;
+            var line = text.AsSpan(at, end - at);
+            if (mixed || ForeignText.HasKana(line)) AppendMixed(result, line, table);
+            else table.Append(result, line);
+            at = end;
+        }
+        return result.ToString();
     }
 
-    // 间隔号「・」（U+30FB）也编在片假名区里，中文的篇名、回目、人名常用，不算假名。
-    private static bool ContainsKana(string s)
+    private static readonly System.Buffers.SearchValues<char> SentenceEnds = System.Buffers.SearchValues.Create("。！？；\n");
+    // 左括号不分句：「这张写真（しゃしん）」的读音跟着前面的词走，拆开就看不出那是日文了。
+    private static readonly System.Buffers.SearchValues<char> ClauseEnds = System.Buffers.SearchValues.Create("，、：:「」『』“”‘’）)/|　\t。！？；\n");
+
+    private static void AppendMixed(StringBuilder result, ReadOnlySpan<char> line, Table table)
     {
-        foreach (var ch in s)
-            if (ch is >= '\u3040' and <= '\u30FF' and not '\u30FB' or >= '\u31F0' and <= '\u31FF')
-                return true;
-        return false;
+        while (!line.IsEmpty)
+        {
+            var sentence = Take(ref line, SentenceEnds);
+            if (!ForeignText.HasKana(sentence))
+            {
+                AppendIfChinese(result, sentence, table);
+                continue;
+            }
+            while (!sentence.IsEmpty)
+            {
+                var clause = Take(ref sentence, ClauseEnds);
+                if (ForeignText.HasKana(clause)) result.Append(clause);
+                else AppendIfChinese(result, clause, table);
+            }
+        }
+    }
+
+    private static void AppendIfChinese(StringBuilder result, ReadOnlySpan<char> part, Table table)
+    {
+        if (ForeignText.HasChineseOnlyHan(part)) table.Append(result, part);
+        else result.Append(part);
+    }
+
+    private static ReadOnlySpan<char> Take(ref ReadOnlySpan<char> rest, System.Buffers.SearchValues<char> ends)
+    {
+        var cut = rest.IndexOfAny(ends) + 1;
+        var part = cut == 0 ? rest : rest[..cut];
+        rest = rest[part.Length..];
+        return part;
     }
 
     /// <summary>生成简繁互通的检索文本：保留原词并附加另一字体（仅字形不同时），便于按简繁任意输入匹配。</summary>
@@ -168,16 +210,35 @@ public sealed partial class ScriptTables
 
         public string Apply(string text)
         {
-            var result = new StringBuilder(text.Length);
+            // 大半标点、数字和已是目标字形的短句一个字也不用换，直接还回原串。
+            var first = 0;
+            while (first < text.Length && !_chars.ContainsKey(text[first]) && !_words.ContainsKey(text[first])) first++;
+            if (first == text.Length) return text;
+            var result = new StringBuilder(text.Length).Append(text, 0, first);
+            Append(result, text.AsSpan(first));
+            return result.ToString();
+        }
+
+        public void Append(StringBuilder result, ReadOnlySpan<char> text)
+        {
             for (var i = 0; i < text.Length;)
             {
-                var word = _words.TryGetValue(text[i], out var words)
-                    ? words.Find(w => string.CompareOrdinal(text, i, w.From, 0, w.From.Length) == 0)
-                    : default;
-                result.Append(word.To ?? _chars.GetValueOrDefault(text[i], text[i]).ToString());
-                i += word.From?.Length ?? 1;
+                if (_words.TryGetValue(text[i], out var words) && Match(words, text[i..]) is { } word)
+                {
+                    result.Append(word.To);
+                    i += word.From.Length;
+                    continue;
+                }
+                result.Append(_chars.GetValueOrDefault(text[i], text[i]));
+                i++;
             }
-            return result.ToString();
+        }
+
+        private static (string From, string To)? Match(List<(string From, string To)> words, ReadOnlySpan<char> text)
+        {
+            foreach (var word in words)
+                if (text.StartsWith(word.From, StringComparison.Ordinal)) return word;
+            return null;
         }
     }
 }

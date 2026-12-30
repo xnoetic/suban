@@ -1040,11 +1040,13 @@ public static partial class InlineHtmlRenderer
         ref int inlineNoteSeq,
         bool allowInlineNotes = true,
         bool allowMath = false,
-        IReadOnlyDictionary<string, FootnoteItem>? footnotes = null)
+        IReadOnlyDictionary<string, FootnoteItem>? footnotes = null,
+        bool allowRuby = false)
     {
         var hasParens = allowInlineNotes && text.Contains('（');
         var maths = allowMath ? MathSyntax.FindSpans(text) : [];
-        if (!hasParens && spans.Count == 0 && maths.Count == 0) return Encode(text, encoder);
+        var rubies = allowRuby ? RubySyntax.FindSpans(text) : [];
+        if (!hasParens && spans.Count == 0 && maths.Count == 0 && rubies.Count == 0) return Encode(text, encoder);
 
         // 正则按 UTF-16 切，存储位置按 Rune 计。仅给有标记的段落建一次边界表。
         int[]? offsets = null;
@@ -1111,6 +1113,14 @@ public static partial class InlineHtmlRenderer
         }
         fnSpans.Sort((a, b) => a.Start.CompareTo(b.Start));
 
+        // 注音整个让开夹注、公式和脚注，任何重叠都退回括号原样，不冒交叉嵌套的险。
+        var ruby = new Queue<RubySpan>(rubies.Where(r =>
+            !notes.Any(n => r.Start < n.End && r.End > n.Start)
+            && !maths.Any(m => r.Start < m.EndRune && r.End > m.StartRune)
+            && !fnSpans.Any(f => r.Start < f.End && r.End > f.Start)));
+        foreach (var r in ruby)
+            cuts.UnionWith([r.Start, r.Open, r.Open + 1, r.End - 1, r.End]);
+
         var html = new StringBuilder(text.Length * 2);
         var points = cuts.ToArray();
         var noteIndex = 0;
@@ -1119,6 +1129,17 @@ public static partial class InlineHtmlRenderer
         for (var i = 0; i < points.Length; i++)
         {
             var at = points[i];
+            if (ruby.TryPeek(out var rb))
+            {
+                if (at == rb.Open) html.Append("<rp>");
+                else if (at == rb.Open + 1) html.Append("</rp><rt>");
+                else if (at == rb.End - 1) html.Append("</rt><rp>");
+                else if (at == rb.End)
+                {
+                    html.Append("</rp></ruby>");
+                    ruby.Dequeue();
+                }
+            }
             if (mathIndex < maths.Count && at == maths[mathIndex].EndRune)
             {
                 html.Append("</span><span class=\"math-render\" data-ui=\"1\" aria-hidden=\"true\"></span></span>");
@@ -1168,6 +1189,8 @@ public static partial class InlineHtmlRenderer
                     .Append(encoder.Encode(ms.Tex)).Append("\"><span class=\"math-raw\">");
             }
 
+            if (ruby.TryPeek(out rb) && at == rb.Start) html.Append("<ruby>");
+
             if (i + 1 == points.Length) break;
             var next = points[i + 1];
             foreach (var (s, _) in marks)
@@ -1193,6 +1216,15 @@ public static partial class InlineHtmlRenderer
         }
         return html.ToString();
     }
+
+    /// <summary>
+    /// 引诗逐行写「&gt; 」时，续行的记号已随底稿计入字位，不能删；包起来收掉，读者看不到，划线也不会带上。
+    /// </summary>
+    public static string HideQuoteMarks(string html) =>
+        html.Contains("\n&gt;", StringComparison.Ordinal) ? QuoteMark().Replace(html, "<span class=\"quote-raw\">$0</span>") : html;
+
+    [GeneratedRegex(@"(?<=\n)&gt;(?: |(?=\n)|$)")]
+    private static partial Regex QuoteMark();
 
     private static string Encode(string text, HtmlEncoder encoder) =>
         encoder.Encode(text).Replace("&#xA;", "\n").Replace("&#x3000;", "　");

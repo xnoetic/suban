@@ -1,5 +1,5 @@
 /* 素版 · 诗词与韵文排版（绝律、歌行、词牌上下阕、楚辞、散曲、现代诗、外文诗）
-   仅使用 site.css 的明暗 OKLCH 变量，不引入额外字色或外部字体。 */
+   仅使用 tokens.css 的明暗 OKLCH 变量，不引入额外字色或外部字体。 */
 
 .text.poetry {
   text-align: center;
@@ -63,5 +63,5 @@
   display: block;
   margin-top: 0.25em;
   font-size: 0.88em;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
