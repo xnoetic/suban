@@ -237,6 +237,19 @@ html[data-reader-prefs]:not([data-pure], [data-annotations-unavailable]) .text:n
   opacity: 0.72;
   cursor: pointer;
 }
+/* 3a. 正文里的链接（text-link，图层键 link）：宿主把一处原文指到别处去。字仍是正文的字，下面一道极淡的紫檀细线；净读或在「批校」里关掉时就是平常的字。 */
+.text .text-link { color: inherit; text-decoration: none; }
+html:not([data-pure]) .text:not(.hide-link) .text-link {
+  border-bottom: 1px solid var(--ink-zi);
+  border-bottom-color: color-mix(in oklch, var(--ink-zi) 48%, transparent);
+  border-radius: 2px 2px 0 0;
+  cursor: pointer;
+  transition: background-color 150ms var(--move), border-color 150ms var(--move);
+}
+@media (hover: hover) {
+  html:not([data-pure]) .text:not(.hide-link) .text-link:hover { background: var(--tint-zi); border-bottom-color: var(--ink-zi); }
+}
+:is(html[data-pure] .text, .text.hide-link) .text-link { pointer-events: none !important; }
 /* 微标本身不撑开行距，触摸范围保持手指可点。 */
 .text :is(.inote-pin, .fnref-pin, .vref-omit > .vref-pin, .xref-pin)::after {
   content: "";
@@ -765,7 +778,7 @@ html[data-reader-boot]:not([data-pure]) :is(.parallel-toggle, .gloss-toggle, .co
 }
 @media (prefers-reduced-motion: reduce) {
   .toc summary::after, .text .gloss summary::after, .text .fn-section-toggle::after { transition: none !important; }
-  .ann-pop, .prefs-panel, .text .inote-pin, .text .fnref-pin, .text .vref, .text .xref { transition: none !important; animation: none !important; }
+  .ann-pop, .prefs-panel, .text .inote-pin, .text .fnref-pin, .text .vref, .text .xref, .text .text-link { transition: none !important; animation: none !important; }
 }
 
 /* ==== 四、《S.》式五色套印古注分家、动态图层开关与宽屏旁批流 ==== */

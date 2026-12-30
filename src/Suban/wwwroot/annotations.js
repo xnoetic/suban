@@ -75,7 +75,7 @@ if (text && metaEl) {
     }
   }
 
-  // 弹窗只重排原句与读者的朱线。注标、按钮、笔记内容都不复制到弹窗里。
+  // 弹窗只重排原句、读者的朱线和正文里的链接。注标、按钮、笔记内容都不复制到弹窗里。
   function renderInlineNote(raw, paragraph) {
     if (!raw) return '';
     const walk = document.createTreeWalker(raw, NodeFilter.SHOW_TEXT);
@@ -89,11 +89,14 @@ if (text && metaEl) {
       if (i === 0) part = part.replace(/^（/, '');
       if (i === nodes.length - 1) part = part.replace(/）$/, '');
       if (!part) continue;
+      const link = node.parentElement.closest('.text-link');
+      const into = link ? Object.assign(document.createElement('a'), { href: link.href, title: link.title }) : paragraph;
       if (node.parentElement.closest('mark[data-id]')) {
         const mark = document.createElement('mark');
         mark.textContent = part;
-        paragraph.append(mark);
-      } else paragraph.append(part);
+        into.append(mark);
+      } else into.append(part);
+      if (link) paragraph.append(into);
     }
     return paragraph.textContent;
   }

@@ -15,6 +15,7 @@
   - `Multilingual`：古今 / 英中（53:47）/ 等权（50:50）双本对照阅读（`Parallel`）
 - **零字符偏移不变量**：全文本经 `TextFormat.Place` 计算精确 Rune 字位偏移；简繁即时切换、批校标签、翻页分页均不改变字符坐标，确保划线、笔记、进度与跨篇引文永久对齐。
 - **零外部前端框架**：原生 CSS（朱批/铜镜双主题 OKLCH 变量）+ 原生 ES Module（左右翻页 `pager`、双本对照 `parallel`、旁注 `sidenotes`、精确划线与移动选字 `marks`、自托管霞鹜文楷 2× 书摘分享卡 `share-card`），由 `AssetBundler` 启动时拓扑打包并 Brotli/Gzip 预压缩。
+- **正文里的链接不挡阅读**：宿主可以在行内排 `<a class="text-link">`（图层键 `link`），字仍是正文的字，下面一道细线；拖选、长按选字、划线、夹注弹窗和「批校」开关都照常。
 - **清晰的宿主隔离**：通过 `ReaderHostOptions` 与 `CustomBlock` / `IBlockExtensionRenderer` 接入宿主专属能力（如灯下的交互图解/3D 经脉，文脉的文学史/脉络返回条与双轨 AI），素版自身不碰数据库、账户与业务路由。
 
 ## 在宿主项目中引用

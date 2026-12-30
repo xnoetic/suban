@@ -56,6 +56,7 @@ if (text && page && metaEl) {
     text.classList.toggle('hide-margin', !pure && hidden.has('margin'));
     text.classList.toggle('hide-variant', !pure && hidden.has('variant'));
     text.classList.toggle('hide-xref', !pure && hidden.has('xref'));
+    text.classList.toggle('hide-link', !pure && hidden.has('link'));
 
     for (const [layer, selector] of [
       ['commentary', '.commentaries'],

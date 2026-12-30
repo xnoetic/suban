@@ -404,14 +404,14 @@ function rangesOf(from, to) {
   return out;
 }
 
-/** 在第 to 个字后面放一个小标。落在夹注、校记和互引里的放到它们外面，不拆开别人的词。 */
+/** 在第 to 个字后面放一个小标。落在夹注、校记、互引和正文链接里的放到它们外面，不拆开别人的词。 */
 function pinAt(to, pin) {
   const last = rangesOf(to - 1, to)[0];
   const block = last && blocks.find((b) => b.at < to && b.end >= to)?.el;
   if (!block) return false;
   const { endContainer: node, endOffset } = last;
   let outer = null;
-  for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches('.inote, .vref, .xref')) outer = el;
+  for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches('.inote, .vref, .xref, .text-link')) outer = el;
   const mark = node.parentElement.closest('mark');
   if (outer) outer.after(pin);
   else if (mark && node === mark.lastChild && endOffset === node.length) mark.after(pin);
@@ -1208,7 +1208,7 @@ text.addEventListener('touchstart', (e) => {
   if (!touchMode) syncTouchMode(true);
   const t = e.touches[0];
   const target = e.target instanceof Element ? e.target : e.target?.parentElement;
-  if (!target || target.closest('button, a, summary, input, textarea, [contenteditable], [data-ui], .fig, .case, .artifact, .gloss, .commentaries, .tools, .touch-handle')) return;
+  if (!target || target.closest('button, a:not(.text-link), summary, input, textarea, [contenteditable], [data-ui], .fig, .case, .artifact, .gloss, .commentaries, .tools, .touch-handle')) return;
   const blockEl = target.closest('[data-at]');
   const block = (blockEl && blocks.find((b) => b.el === blockEl)) || blockAtPoint(t.clientX, t.clientY);
   if (!block) return;
@@ -1239,7 +1239,7 @@ document.addEventListener('touchstart', (e) => {
       ? {
           x: e.touches[0].clientX,
           y: e.touches[0].clientY,
-          interactive: Boolean(target?.closest('a, button, summary, input, textarea, select, label, [contenteditable], [data-ui]')),
+          interactive: Boolean(target?.closest('a:not(.text-link), button, summary, input, textarea, select, label, [contenteditable], [data-ui]')),
         }
       : null;
   } else {
@@ -1479,7 +1479,23 @@ document.addEventListener('keydown', (e) => {
   hide();
   if (source) focusPassage(source);
 });
+// 浏览器不让从链接上起头选字，一拖就当成拖链接。正文里的链接（text-link）按下时先当平常的字，松手再变回链接。
+let pressed = null;
+function release() {
+  if (pressed) pressed.a.href = pressed.href;
+  pressed = null;
+}
+text.addEventListener('pointerdown', (e) => {
+  release();
+  const a = e.pointerType === 'mouse' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.target.closest('a.text-link[href]');
+  if (!a) return;
+  pressed = { a, href: a.getAttribute('href') };
+  a.removeAttribute('href');
+});
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release, true);
+text.addEventListener('dragstart', (e) => { if (e.target.closest?.('.text-link')) e.preventDefault(); });
 text.addEventListener('click', (e) => {
+  if (e.detail && !getSelection().isCollapsed && e.target.closest('.text-link')) { e.preventDefault(); return; } // 刚在这几个字上选完，不跳走
   const dot = e.target.closest('.dot');
   if (dot) return edit(dot.dataset.id);
   const mathMark = e.target.closest('.math.has-mark')?.querySelector('.math-raw mark[data-id]');
@@ -1493,6 +1509,7 @@ text.addEventListener('click', (e) => {
   if (el && getSelection().isCollapsed) {
     const m = marks.find((x) => x.id === el.dataset.id);
     if (m) {
+      if (el.closest('.text-link')) e.preventDefault(); // 划过线的链接，点了先看划线，不跳走
       e.stopPropagation();
       showMark(m);
       return;

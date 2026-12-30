@@ -135,3 +135,16 @@ test('reading page keeps multi-layer touch selection shield for Quark/UC and And
   assert.match(marksJs, /function\s+clearStrayNativeSelection/);
   assert.match(marksJs, /if\s*\(touchDrag\s*&&\s*touchSel\)\s*finishTouchDrag\(\)/);
 });
+
+test('links inside the text never stand in the way of selecting it', () => {
+  const root = new URL('../../../src/Suban/wwwroot/', import.meta.url);
+  const marksJs = readFileSync(new URL('marks.js', root), 'utf8');
+
+  // 长按能从正文链接上起选；有选区时轻点它只收选区
+  assert.match(marksJs, /target\.closest\('button, a:not\(\.text-link\), summary/);
+  assert.match(marksJs, /interactive: Boolean\(target\?\.closest\('a:not\(\.text-link\), button/);
+  // 鼠标按下时先不是链接，松手才变回来；刚选完字、划过线的都不跳走
+  assert.match(marksJs, /closest\('a\.text-link\[href\]'\)[\s\S]*?removeAttribute\('href'\)/);
+  assert.match(marksJs, /'pointerup', 'pointercancel', 'blur'/);
+  assert.match(marksJs, /!getSelection\(\)\.isCollapsed && e\.target\.closest\('\.text-link'\)\) \{ e\.preventDefault\(\)/);
+});
