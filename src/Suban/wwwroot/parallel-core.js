@@ -16,6 +16,24 @@ export function normalizeMobileMode(mode) {
   return MOBILE_SET.has(mode) ? mode : 'para';
 }
 
+/** 决定首次进页时是否默认开启对照阅读：外文书（defaultOn）遵循 parallelForeign（默认开），其余书遵循 parallel（默认关）。 */
+export function shouldDefaultParallel(parallelMeta, prefs, urlView) {
+  if (prefs?.pure) return false;
+  if (urlView === 'parallel') return true;
+  if (urlView === 'single') return false;
+  if (parallelMeta?.defaultOn) return prefs?.parallelForeign !== false;
+  return Boolean(prefs?.parallel);
+}
+
+/** 按卷题中点「・」拆分部名与章名，供双语篇题排布使用。 */
+export function splitParallelTitle(title) {
+  if (typeof title !== 'string') return { parent: null, name: '' };
+  const clean = title.trim();
+  const sep = clean.indexOf('・');
+  if (sep <= 0 || sep >= clean.length - 1) return { parent: null, name: clean };
+  return { parent: clean.slice(0, sep).trim(), name: clean.slice(sep + 1).trim() };
+}
+
 export function normalizeProfile(profile, sourceKind, targetLang) {
   if (PROFILES.has(profile)) return profile;
   const targetIsZh = typeof targetLang === 'string' && targetLang.toLowerCase().startsWith('zh');

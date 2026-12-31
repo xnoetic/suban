@@ -19,10 +19,11 @@ public static class ParallelProfiles
         value is ClassicalModern or EnZh or Equal;
 }
 
-/// <summary>对照轨道中的一条对齐单元：将一个或多个原文块（按 Block.At 锚定）与对应译文段落配对。</summary>
+/// <summary>对照轨道中的一条对齐单元：将一个或多个原文块（按 Block.At 锚定）与对应译文段落或译文表格行配对。</summary>
 public sealed record ParallelEntry(
     IReadOnlyList<int> BlockAts,
-    IReadOnlyList<string> Paragraphs);
+    IReadOnlyList<string> Paragraphs,
+    IReadOnlyList<string[]>? Rows = null);
 
 /// <summary>
 /// 一条挂接在卷上的对照轨道（源自 classics/&lt;书&gt;/parallel/&lt;slug&gt;.md）。
@@ -38,12 +39,15 @@ public sealed record ParallelTrack(
     string Source,
     string? Model,
     string Granularity,
-    IReadOnlyList<ParallelEntry> Entries);
+    IReadOnlyList<ParallelEntry> Entries,
+    string? VolumeTitle = null,
+    IReadOnlyDictionary<string, string>? Headings = null);
 
 /// <summary>随 #reader-meta 下发的单条对照对齐项。</summary>
 public sealed record ParallelEntryDto(
     [property: JsonPropertyName("ats")] IReadOnlyList<int> BlockAts,
-    [property: JsonPropertyName("texts")] IReadOnlyList<string> Texts);
+    [property: JsonPropertyName("texts")] IReadOnlyList<string> Texts,
+    [property: JsonPropertyName("rows"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string[]>? Rows = null);
 
 /// <summary>随 #reader-meta 下发的一条对照轨道。</summary>
 public sealed record ParallelTrackDto(
@@ -56,7 +60,9 @@ public sealed record ParallelTrackDto(
     [property: JsonPropertyName("model"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Model,
     [property: JsonPropertyName("granularity")] string Granularity,
     [property: JsonPropertyName("fromGloss"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool FromGloss,
-    [property: JsonPropertyName("entries")] IReadOnlyList<ParallelEntryDto> Entries);
+    [property: JsonPropertyName("entries")] IReadOnlyList<ParallelEntryDto> Entries,
+    [property: JsonPropertyName("volumeTitle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VolumeTitle = null,
+    [property: JsonPropertyName("headings"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? Headings = null);
 
 /// <summary>随 #reader-meta 下发的本页对照元数据。</summary>
 public sealed record ParallelMetaDto(
@@ -64,7 +70,8 @@ public sealed record ParallelMetaDto(
     [property: JsonPropertyName("sourceBadge")] string SourceBadge,
     [property: JsonPropertyName("sourceLang")] string SourceLang,
     [property: JsonPropertyName("sourceKind")] string SourceKind,
-    [property: JsonPropertyName("tracks")] IReadOnlyList<ParallelTrackDto> Tracks);
+    [property: JsonPropertyName("tracks")] IReadOnlyList<ParallelTrackDto> Tracks,
+    [property: JsonPropertyName("defaultOn"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DefaultOn = false);
 
 /// <summary>
 /// 对照轨道（classics/&lt;书&gt;/parallel/&lt;slug&gt;.md）解析、校验、简繁转换与自动白话对照推导。
@@ -134,11 +141,18 @@ public static partial class ParallelTracks
                     Source = Ours(t.Source),
                     Model = t.Model is { Length: > 0 } m ? Ours(m) : t.Model,
                     Lang = displayLang,
+                    VolumeTitle = t.VolumeTitle is { Length: > 0 } vt ? Body(vt) : t.VolumeTitle,
+                    Headings = t.Headings is { Count: > 0 } hs
+                        ? hs.ToDictionary(kv => kv.Key, kv => Body(kv.Value), StringComparer.Ordinal)
+                        : t.Headings,
                     Entries =
                     [
                         .. t.Entries.Select(e => e with
                         {
                             Paragraphs = [.. e.Paragraphs.Select(Body)],
+                            Rows = e.Rows is { Count: > 0 } rows
+                                ? [.. rows.Select(r => r.Select(Body).ToArray())]
+                                : e.Rows,
                         }),
                     ],
                 };
@@ -159,6 +173,7 @@ public static partial class ParallelTracks
         VolumeAnnotations annotations)
     {
         var visibleAts = new HashSet<int>(blocks.Where(b => b.At >= 0 && !annotations.AbsorbedSet.Contains(b.At)).Select(b => b.At));
+        var visibleHeadingIds = blocks.OfType<Heading>().Select(h => h.Id).ToHashSet(StringComparer.Ordinal);
         var tracks = new List<ParallelTrackDto>();
 
         foreach (var track in volume.Parallel)
@@ -169,15 +184,25 @@ public static partial class ParallelTracks
                 if (!inExcerpt)
                 {
                     if (entry.BlockAts.Any(visibleAts.Contains))
-                        entries.Add(new(entry.BlockAts, entry.Paragraphs));
+                        entries.Add(new(entry.BlockAts, entry.Paragraphs, entry.Rows));
                     continue;
                 }
 
                 var matched = entry.BlockAts.Where(visibleAts.Contains).ToList();
                 if (matched.Count > 0)
-                    entries.Add(new(matched, entry.Paragraphs));
+                    entries.Add(new(matched, entry.Paragraphs, entry.Rows));
             }
             if (entries.Count == 0) continue;
+
+            IReadOnlyDictionary<string, string>? pageHeadings = null;
+            if (track.Headings is { Count: > 0 })
+            {
+                var filtered = track.Headings
+                    .Where(kv => visibleHeadingIds.Contains(kv.Key))
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+                if (filtered.Count > 0) pageHeadings = filtered;
+            }
+            var pageVolumeTitle = !inExcerpt && track.VolumeTitle is { Length: > 0 } ? track.VolumeTitle : null;
 
             tracks.Add(new(
                 track.Slug,
@@ -189,7 +214,9 @@ public static partial class ParallelTracks
                 track.Model,
                 track.Granularity,
                 FromGloss: false,
-                entries));
+                entries,
+                pageVolumeTitle,
+                pageHeadings));
         }
 
         // 若本页存在白话释义（Gloss）且尚无 slug="gloss" 显式对照轨，自动合成白话对照轨
@@ -203,7 +230,8 @@ public static partial class ParallelTracks
         if (tracks.Count == 0) return null;
 
         var (sourceLabel, sourceBadge, sourceLang, sourceKind) = DetectSourceMeta(book, blocks, annotations);
-        return new(sourceLabel, sourceBadge, sourceLang, sourceKind, tracks);
+        var defaultOn = !IsChineseLang(sourceLang) && tracks.Any(t => !t.FromGloss);
+        return new(sourceLabel, sourceBadge, sourceLang, sourceKind, tracks, defaultOn);
     }
 
     private static ParallelTrackDto? BuildGlossFallback(
@@ -281,20 +309,28 @@ public static partial class ParallelTracks
         VolumeAnnotations annotations)
     {
         var latin = 0;
+        var cyrillic = 0;
+        var kana = 0;
         var cjk = 0;
         foreach (var b in blocks)
         {
             if (!IsAlignableBlock(b, annotations.AbsorbedSet)) continue;
-            foreach (var r in Library.PlainText(b).EnumerateRunes())
+            foreach (var ch in Library.PlainText(b))
             {
-                if (r.Value is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z')) latin++;
-                else if (r.Value is >= 0x4E00 and <= 0x9FFF) cjk++;
+                if (ForeignText.IsLatin(ch)) latin++;
+                else if (ForeignText.IsCyrillic(ch)) cyrillic++;
+                else if (ForeignText.IsKana(ch)) kana++;
+                else if (ForeignText.IsHan(ch)) cjk++;
             }
-            if (latin + cjk >= 400) break;
+            if (latin + cyrillic + kana + cjk >= 400) break;
         }
 
-        if (latin > cjk && latin >= 20)
+        if (latin > cjk && latin >= 20 && latin >= cyrillic && latin >= kana)
             return ("English", "原文", "en", "en");
+        if (cyrillic > cjk && cyrillic >= 20)
+            return ("Русский", "原文", "ru", "foreign");
+        if (kana >= 12 && kana * 3 >= cjk)
+            return ("日本語", "原文", "ja", "foreign");
         if (book.Era is "现代" or "民国")
             return ("原文", "正文", book.Lang, "modern");
         return ("原文", "古文底本", book.Lang, "classical");
@@ -330,6 +366,8 @@ public static partial class ParallelTracks
 
         var sections = EnrichmentAnchors.Sections(book, chunks, bodyStart, context);
         var entriesByVol = new Dictionary<int, List<ParallelEntry>>();
+        var volumeTitlesByVol = new Dictionary<int, string>();
+        var headingsByVol = new Dictionary<int, Dictionary<string, string>>();
         var absorbedByVol = new Dictionary<int, IReadOnlySet<int>>();
 
         // 上级标题与下级标题可以各写一节：上级只管到下一个锚点为止，同一段原文不会配两份译文。
@@ -337,50 +375,127 @@ public static partial class ParallelTracks
 
         foreach (var section in sections)
         {
-            var vol = book.Volumes[section.Target.VolumeIndex];
-            if (!absorbedByVol.TryGetValue(section.Target.VolumeIndex, out var absorbed))
+            var volIdx = section.Target.VolumeIndex;
+            var vol = book.Volumes[volIdx];
+            if (!absorbedByVol.TryGetValue(volIdx, out var absorbed))
             {
                 absorbed = TextbookFootnotes.Extract(book, vol).AbsorbedBlockAts;
-                absorbedByVol[section.Target.VolumeIndex] = absorbed;
+                absorbedByVol[volIdx] = absorbed;
             }
+
+            string? secTitle = null;
+            IReadOnlyList<string> bodyChunks = section.Chunks;
+            if (section.Chunks.Count > 0 && TryReadSectionTitle(section.Chunks[0], out var parsedTitle))
+            {
+                secTitle = parsedTitle;
+                bodyChunks = [.. section.Chunks.Skip(1)];
+                if (section.Target.AfterBlockIndex < 0)
+                {
+                    volumeTitlesByVol[volIdx] = secTitle;
+                }
+                else if (vol.Blocks[section.Target.AfterBlockIndex] is Heading anchorHeading)
+                {
+                    if (!headingsByVol.TryGetValue(volIdx, out var hmap))
+                    {
+                        hmap = new Dictionary<string, string>(StringComparer.Ordinal);
+                        headingsByVol[volIdx] = hmap;
+                    }
+                    hmap[anchorHeading.Id] = secTitle;
+                }
+            }
+
+            var hasTables = granularity == "paragraph" && bodyChunks.Any(IsMarkdownTable);
             var alignable = CollectSectionAlignableBlocks(vol.Blocks, section.Target.AfterBlockIndex, absorbed,
-                i => anchors.Contains((section.Target.VolumeIndex, i)));
+                i => anchors.Contains((volIdx, i)), includeTables: hasTables);
+
+            if (bodyChunks.Count == 0)
+            {
+                if (secTitle is not null && alignable.Count == 0) continue;
+                throw new InvalidDataException($"{context}的「{section.Key}」只有标题译文，但原文该节有 {alignable.Count} 段可对齐正文。");
+            }
+
             if (alignable.Count == 0)
                 throw new InvalidDataException($"{context}的「{section.Key}」下找不到可对齐的正文段落。");
 
-            if (!entriesByVol.TryGetValue(section.Target.VolumeIndex, out var list))
+            if (!entriesByVol.TryGetValue(volIdx, out var list))
             {
                 list = [];
-                entriesByVol[section.Target.VolumeIndex] = list;
+                entriesByVol[volIdx] = list;
             }
 
             if (granularity == "section")
             {
-                list.Add(new([.. alignable.Select(b => b.At)], section.Chunks));
+                list.Add(new([.. alignable.Select(b => b.At)], bodyChunks));
             }
             else
             {
-                if (section.Chunks.Count != alignable.Count)
+                if (bodyChunks.Count != alignable.Count)
                     throw new InvalidDataException(
-                        $"{context}的「{section.Key}」有 {section.Chunks.Count} 段译文，但原文该节有 {alignable.Count} 段可对齐正文。如为整节概译，请在文件头写「- 对齐：section」。");
+                        $"{context}的「{section.Key}」有 {bodyChunks.Count} 段译文，但原文该节有 {alignable.Count} 段可对齐正文{(hasTables ? "（含表格）" : "")}。如为整节概译，请在文件头写「- 对齐：section」。");
                 for (var i = 0; i < alignable.Count; i++)
-                    list.Add(new([alignable[i].At], [section.Chunks[i]]));
+                {
+                    if (alignable[i] is Table srcTable)
+                    {
+                        var dstTable = ParseParallelTable(bodyChunks[i], srcTable, context, section.Key, i + 1);
+                        list.Add(new([srcTable.At], [], dstTable.Rows));
+                    }
+                    else
+                    {
+                        if (IsMarkdownTable(bodyChunks[i]))
+                            throw new InvalidDataException($"{context}的「{section.Key}」第 {i + 1} 项写成了表格，但原文对应位置是正文段落。");
+                        list.Add(new([alignable[i].At], [bodyChunks[i]]));
+                    }
+                }
             }
         }
 
         return
         [
             .. entriesByVol.Select(kv => (kv.Key, new ParallelTrack(
-                slug, label, badge, profile, lang, original, source, model, granularity, kv.Value))),
+                slug, label, badge, profile, lang, original, source, model, granularity, kv.Value,
+                volumeTitlesByVol.GetValueOrDefault(kv.Key),
+                headingsByVol.TryGetValue(kv.Key, out var hm) && hm.Count > 0 ? hm : null))),
         ];
     }
 
-    /// <summary>收集锚点之下所属小节的全部可对齐原文块（段落、经文、注），遇同/更高级标题或下一个锚点停止，并跳过注释子节。</summary>
+    private static bool TryReadSectionTitle(string chunk, out string title)
+    {
+        title = "";
+        if (chunk.Contains('\n')) return false;
+        const string full = "- 标题：";
+        const string half = "- 标题:";
+        string raw;
+        if (chunk.StartsWith(full, StringComparison.Ordinal)) raw = chunk[full.Length..].Trim();
+        else if (chunk.StartsWith(half, StringComparison.Ordinal)) raw = chunk[half.Length..].Trim();
+        else return false;
+        if (raw.Length == 0) return false;
+        title = raw;
+        return true;
+    }
+
+    private static bool IsMarkdownTable(string chunk) => chunk.StartsWith('|');
+
+    private static Table ParseParallelTable(string chunk, Table src, string context, string sectionKey, int itemNumber)
+    {
+        if (!IsMarkdownTable(chunk) || TextFormat.Classify(chunk) is not Table dst)
+            throw new InvalidDataException($"{context}的「{sectionKey}」第 {itemNumber} 项对应原文表格，译文须写成 Markdown 表格。");
+        if (dst.Rows.Count != src.Rows.Count)
+            throw new InvalidDataException($"{context}的「{sectionKey}」第 {itemNumber} 项表格有 {dst.Rows.Count} 行，但原文表格有 {src.Rows.Count} 行。");
+        for (var r = 0; r < src.Rows.Count; r++)
+        {
+            if (dst.Rows[r].Length != src.Rows[r].Length)
+                throw new InvalidDataException($"{context}的「{sectionKey}」第 {itemNumber} 项表格第 {r + 1} 行有 {dst.Rows[r].Length} 列，但原文该行有 {src.Rows[r].Length} 列。");
+        }
+        return dst;
+    }
+
+    /// <summary>收集锚点之下所属小节的全部可对齐原文块（段落、经文、注；译文含表格时并入表格），遇同/更高级标题或下一个锚点停止，并跳过注释子节。</summary>
     internal static List<Block> CollectSectionAlignableBlocks(
         IReadOnlyList<Block> blocks,
         int afterBlockIndex,
         IReadOnlySet<int>? absorbed = null,
-        Func<int, bool>? isAnchor = null)
+        Func<int, bool>? isAnchor = null,
+        bool includeTables = false)
     {
         var anchorLevel = afterBlockIndex >= 0 && blocks[afterBlockIndex] is Heading ah ? ah.Level : 0;
         var result = new List<Block>();
@@ -401,15 +516,15 @@ public static partial class ParallelTracks
                 continue;
             }
             if (skippingLevel > 0) continue;
-            if (IsAlignableBlock(b, absorbed))
+            if (IsAlignableBlock(b, absorbed, includeTables))
                 result.Add(b);
         }
         return result;
     }
 
-    private static bool IsAlignableBlock(Block b, IReadOnlySet<int>? absorbed) =>
+    private static bool IsAlignableBlock(Block b, IReadOnlySet<int>? absorbed, bool includeTables = false) =>
         b.At >= 0
-        && b is Paragraph or Verse or Note
+        && (b is Paragraph or Verse or Note || (includeTables && b is Table))
         && (absorbed is null || !absorbed.Contains(b.At));
 
     private static bool IsFootnoteSectionHeading(string text)

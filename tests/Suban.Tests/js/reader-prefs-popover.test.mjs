@@ -17,6 +17,7 @@ test('normalizePrefs fills defaults and sanitizes invalid values', () => {
     paper: 'grain',
     pure: true,
     parallel: true,
+    parallelForeign: false,
     parallelSwap: true,
     parallelMask: true,
     parallelMobile: 'peek',
@@ -32,6 +33,7 @@ test('normalizePrefs fills defaults and sanitizes invalid values', () => {
   assert.equal(clean.paper, 'grain');
   assert.equal(clean.pure, true);
   assert.equal(clean.parallel, true);
+  assert.equal(clean.parallelForeign, false);
   assert.equal(clean.parallelSwap, true);
   assert.equal(clean.parallelMask, true);
   assert.equal(clean.parallelMobile, 'peek');

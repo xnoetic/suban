@@ -5,6 +5,8 @@ import {
   columnRatios,
   normalizeMobileMode,
   normalizeProfile,
+  shouldDefaultParallel,
+  splitParallelTitle,
   splitSentences,
   stripExplicitBreaks,
 } from '../../../src/Suban/wwwroot/parallel-core.js';
@@ -88,4 +90,27 @@ test('alignSentencePairs auto-aligns matching counts and honors explicit || spli
 test('stripExplicitBreaks cleanly removes || and preserves spacing for English', () => {
   assert.equal(stripExplicitBreaks('第一句。||第二句。'), '第一句。第二句。');
   assert.equal(stripExplicitBreaks('First sentence.||Second sentence.'), 'First sentence. Second sentence.');
+});
+
+test('shouldDefaultParallel turns on foreign books by default independently of Chinese preference', () => {
+  const foreignMeta = { defaultOn: true };
+  const chineseMeta = { defaultOn: false };
+
+  // 外文书默认开启双语对照，即使中文书偏好 parallel=false
+  assert.equal(shouldDefaultParallel(foreignMeta, { parallel: false, parallelForeign: true, pure: false }, null), true);
+  assert.equal(shouldDefaultParallel(foreignMeta, { parallel: false }, null), true);
+  // 读者对外文书手动切回单栏后记住关闭
+  assert.equal(shouldDefaultParallel(foreignMeta, { parallel: true, parallelForeign: false, pure: false }, null), false);
+  // 中文书保持默认关闭，不因外文书默认开启而受影响
+  assert.equal(shouldDefaultParallel(chineseMeta, { parallel: false, parallelForeign: true, pure: false }, null), false);
+  assert.equal(shouldDefaultParallel(chineseMeta, { parallel: true, parallelForeign: false, pure: false }, null), true);
+  // URL 参数与净读模式优先级
+  assert.equal(shouldDefaultParallel(foreignMeta, { parallelForeign: true, pure: false }, 'single'), false);
+  assert.equal(shouldDefaultParallel(chineseMeta, { parallel: false, pure: false }, 'parallel'), true);
+  assert.equal(shouldDefaultParallel(foreignMeta, { parallelForeign: true, pure: true }, 'parallel'), false);
+});
+
+test('splitParallelTitle separates parent group and chapter name on interpunct', () => {
+  assert.deepEqual(splitParallelTitle('第一部分 基础・第 1 章 控制'), { parent: '第一部分 基础', name: '第 1 章 控制' });
+  assert.deepEqual(splitParallelTitle('导言：方法论'), { parent: null, name: '导言：方法论' });
 });

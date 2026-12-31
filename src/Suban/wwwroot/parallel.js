@@ -5,7 +5,7 @@ import { getReaderMeta } from './reader-meta.js';
 import { keepPlace } from './reader-ui.js';
 import { countRunes } from './marks-offset.js';
 import { hasKatexAssets, loadKatex, renderRichText } from './math-render.js';
-import { alignSentencePairs, columnRatios, normalizeMobileMode, normalizeProfile, stripExplicitBreaks } from './parallel-core.js';
+import { alignSentencePairs, columnRatios, normalizeMobileMode, normalizeProfile, shouldDefaultParallel, splitParallelTitle, stripExplicitBreaks } from './parallel-core.js';
 
 const root = document.documentElement;
 const text = document.querySelector('.text');
@@ -21,11 +21,13 @@ if (text && page && metaEl) {
     const barBtn = document.querySelector('.open-parallel');
     const headBtn = document.querySelector('.parallel-toggle');
     const urlParams = new URLSearchParams(location.search);
-    const urlParallel = urlParams.get('view') === 'parallel';
+    const urlView = urlParams.get('view');
     const urlTrack = urlParams.get('track');
+    const prefKey = parallelMeta?.defaultOn ? 'parallelForeign' : 'parallel';
 
     const getPrefs = () => window.__dengxiaPrefs?.get() || {
       parallel: false,
+      parallelForeign: true,
       parallelSwap: false,
       parallelMask: false,
       parallelMobile: 'para',
@@ -53,7 +55,7 @@ if (text && page && metaEl) {
     let swapped = Boolean(getPrefs().parallelSwap);
     let masked = Boolean(getPrefs().parallelMask);
     let mobileMode = normalizeMobileMode(getPrefs().parallelMobile);
-    let lastPrefParallel = Boolean(getPrefs().parallel);
+    let lastPrefParallel = Boolean(getPrefs()[prefKey]);
     let lastPure = Boolean(getPrefs().pure);
     let activeBeforePure = false;
     let lockedSid = null;
@@ -64,8 +66,10 @@ if (text && page && metaEl) {
     const sentRegistry = new Map(); // sid -> { rowEl, srcEl, srcStart, srcEnd, dstEl }
 
     let headEl = null;
+    let headTitleEl = null;
     let footEl = null;
     let builtRows = [];
+    let bilingualTables = [];
 
     function activeTrack() {
       return tracks.find((t) => t.slug === activeTrackSlug) || tracks[0];
@@ -215,6 +219,18 @@ if (text && page && metaEl) {
       text.style.setProperty('--par-left', `${ratios.left}fr`);
       text.style.setProperty('--par-right', `${ratios.right}fr`);
 
+      for (const tbl of bilingualTables) {
+        for (const trEl of tbl.querySelectorAll('.par-cell-tr[data-ui="1"]')) {
+          const cell = trEl.parentElement;
+          if (!cell) continue;
+          if (swapped) {
+            if (cell.firstElementChild !== trEl) cell.prepend(trEl);
+          } else if (cell.lastElementChild !== trEl) {
+            cell.append(trEl);
+          }
+        }
+      }
+
       if (headEl) {
         const bar = headEl.querySelector('.par-col-bar');
         if (bar) {
@@ -325,6 +341,12 @@ if (text && page && metaEl) {
       lockedSid = null;
       sentRegistry.clear();
       builtRows = [];
+      for (const tbl of bilingualTables) {
+        for (const trEl of tbl.querySelectorAll('.par-cell-tr[data-ui="1"]')) trEl.remove();
+        tbl.classList.remove('par-bi-table');
+      }
+      bilingualTables = [];
+      if (headTitleEl) { headTitleEl.remove(); headTitleEl = null; }
       if (headEl) { headEl.remove(); headEl = null; }
       if (footEl) { footEl.remove(); footEl = null; }
       for (const g of text.querySelectorAll('details.gloss.par-folded-gloss')) {
@@ -348,14 +370,24 @@ if (text && page && metaEl) {
       const entries = Array.isArray(track.entries) ? track.entries : [];
       if (entries.length === 0) return;
 
-      // 建立 block element -> entry 的查找表，按原文自然顺序组装 .par-row
+      // 建立 block element -> entry 的查找表，按原文自然顺序组装 .par-row 与双语表格块
       // 整节对读时，夹在首末两段之间的小标题、图解、古注、表格一并留在原位，不改原文次序
       const rowAt = new Map(); // 首块在 originalChildren 里的位置 -> 本行
+      const tableAt = new Map(); // 表格在 originalChildren 里的位置 -> 译文表行
       const placed = new Set();
       for (const entry of entries) {
         const els = (entry.ats || []).map((at) => blockByAt.get(at)).filter(Boolean);
         const spots = els.map(topIndexOf).filter((i) => i >= 0);
         if (spots.length === 0) continue;
+        if (Array.isArray(entry.rows) && entry.rows.length > 0) {
+          const idx = spots[0];
+          const tblEl = originalChildren[idx];
+          if (tblEl?.tagName === 'TABLE' && !placed.has(idx)) {
+            placed.add(idx);
+            tableAt.set(idx, { entry, tableEl: tblEl });
+          }
+          continue;
+        }
         const first = Math.min(...spots);
         const last = Math.max(...spots);
         const span = Array.from({ length: last - first + 1 }, (_, i) => first + i);
@@ -365,6 +397,7 @@ if (text && page && metaEl) {
       }
 
       const styleKind = targetStyleOf(track);
+      const headingMap = track.headings && typeof track.headings === 'object' ? track.headings : null;
       const frag = document.createDocumentFragment();
       let rowNum = 0;
 
@@ -372,8 +405,100 @@ if (text && page && metaEl) {
         for (const g of text.querySelectorAll('details.gloss')) g.classList.add('par-folded-gloss');
       }
 
+      if (track.volumeTitle) {
+        const h1 = page.querySelector('.page-head h1');
+        if (h1) {
+          const { parent, name } = splitParallelTitle(track.volumeTitle);
+          headTitleEl = document.createElement('p');
+          headTitleEl.className = 'par-head-title';
+          headTitleEl.dataset.ui = '1';
+          headTitleEl.dataset.parStyle = styleKind;
+          if (track.lang) headTitleEl.lang = track.lang;
+          if (parent && parent !== name) {
+            const sm = document.createElement('small');
+            sm.className = 'par-head-parent';
+            renderTargetText(sm, parent);
+            const sp = document.createElement('span');
+            sp.className = 'par-head-name';
+            renderTargetText(sp, name);
+            headTitleEl.append(sm, sp);
+          } else {
+            const sp = document.createElement('span');
+            sp.className = 'par-head-name';
+            renderTargetText(sp, name);
+            headTitleEl.append(sp);
+          }
+          h1.after(headTitleEl);
+        }
+      }
+
       for (let ni = 0; ni < originalChildren.length; ni++) {
         const node = originalChildren[ni];
+        const tblInfo = tableAt.get(ni);
+        if (tblInfo) {
+          const { tableEl, entry } = tblInfo;
+          tableEl.classList.add('par-bi-table');
+          const trs = [...tableEl.querySelectorAll(':scope > tr, :scope > thead > tr, :scope > tbody > tr')];
+          for (let r = 0; r < Math.min(trs.length, entry.rows.length); r++) {
+            const cells = [...trs[r].children].filter((el) => el.tagName === 'TD' || el.tagName === 'TH');
+            for (let c = 0; c < Math.min(cells.length, entry.rows[r].length); c++) {
+              const cellText = entry.rows[r][c];
+              if (!cellText) continue;
+              const trEl = document.createElement('span');
+              trEl.className = 'par-cell-tr par-maskable';
+              trEl.dataset.ui = '1';
+              trEl.dataset.parStyle = styleKind;
+              if (track.lang) trEl.lang = track.lang;
+              renderTargetText(trEl, cellText);
+              if (swapped) cells[c].prepend(trEl);
+              else cells[c].append(trEl);
+            }
+          }
+          bilingualTables.push(tableEl);
+
+          const wrap = document.createElement('div');
+          wrap.className = 'par-table-block';
+          const peekBar = document.createElement('div');
+          peekBar.className = 'par-peek-bar par-table-peek';
+          peekBar.dataset.ui = '1';
+          const peekBtn = document.createElement('button');
+          peekBtn.type = 'button';
+          peekBtn.className = 'par-peek-btn';
+          peekBtn.setAttribute('aria-expanded', 'false');
+          peekBtn.dataset.parTablePeek = '1';
+          peekBtn.textContent = `查看本表${track.label} ▾`;
+          peekBar.append(peekBtn);
+          wrap.append(tableEl, peekBar);
+          frag.append(wrap);
+          continue;
+        }
+        if (node.nodeType === Node.ELEMENT_NODE && /^H[2-4]$/.test(node.tagName) && node.id && headingMap?.[node.id]) {
+          const level = node.tagName[1];
+          const hRow = document.createElement('div');
+          hRow.className = 'par-heading-row';
+          hRow.dataset.parLevel = level;
+          const hPrimary = document.createElement('div');
+          hPrimary.className = 'par-heading-primary';
+          if (parallelMeta.sourceLang) hPrimary.lang = parallelMeta.sourceLang;
+          hPrimary.append(node);
+          const hSpine = document.createElement('div');
+          hSpine.className = 'par-spine';
+          hSpine.dataset.ui = '1';
+          hSpine.setAttribute('aria-hidden', 'true');
+          const hSecondary = document.createElement('div');
+          hSecondary.className = 'par-heading-secondary';
+          hSecondary.dataset.ui = '1';
+          hSecondary.dataset.parStyle = styleKind;
+          if (track.lang) hSecondary.lang = track.lang;
+          const hTr = document.createElement('div');
+          hTr.className = 'par-heading-tr par-maskable';
+          hTr.dataset.level = level;
+          renderTargetText(hTr, headingMap[node.id]);
+          hSecondary.append(hTr);
+          hRow.append(hPrimary, hSpine, hSecondary);
+          frag.append(hRow);
+          continue;
+        }
         const info = rowAt.get(ni);
         if (info) {
           rowNum++;
@@ -558,10 +683,11 @@ if (text && page && metaEl) {
       });
     }
 
-    // 从 ?view=parallel 进来的，退出后刷新不应又回到对照
+    // 从 ?view=parallel 或 ?view=single 进来的，主动切换后刷新应以新选择为准
     function dropUrlView() {
       const url = new URL(location.href);
-      if (url.searchParams.get('view') !== 'parallel') return;
+      const v = url.searchParams.get('view');
+      if (v !== 'parallel' && v !== 'single') return;
       url.searchParams.delete('view');
       url.searchParams.delete('track');
       history.replaceState(history.state, '', url);
@@ -571,7 +697,7 @@ if (text && page && metaEl) {
       // 净读时主动选「双栏对卷」，先退出净读，不让按钮点了没有反应
       if (on && save && getPrefs().pure) {
         activeBeforePure = true;
-        window.__dengxiaPrefs?.update({ pure: false, parallel: true });
+        window.__dengxiaPrefs?.update({ pure: false, [prefKey]: true });
         return;
       }
       const next = Boolean(on) && !getPrefs().pure;
@@ -594,8 +720,8 @@ if (text && page && metaEl) {
         syncTriggerButtons();
         if (save) {
           lastPrefParallel = active;
-          window.__dengxiaPrefs?.update({ parallel: active });
-          if (!active) dropUrlView();
+          window.__dengxiaPrefs?.update({ [prefKey]: active });
+          dropUrlView();
         }
         document.dispatchEvent(new CustomEvent('dengxia:parallel-change', { detail: { active } }));
         window.__dengxiaMarks?.place();
@@ -639,6 +765,19 @@ if (text && page && metaEl) {
 
     text.addEventListener('click', (e) => {
       if (!active) return;
+
+      // 手机「点段显译」— 表格
+      const tblPeekBtn = e.target.closest('[data-par-table-peek]');
+      if (tblPeekBtn) {
+        const wrap = tblPeekBtn.closest('.par-table-block');
+        if (wrap) {
+          const opened = wrap.classList.toggle('is-peeked');
+          tblPeekBtn.setAttribute('aria-expanded', String(opened));
+          const label = activeTrack().label;
+          tblPeekBtn.textContent = opened ? `收起本表${label} ▴` : `查看本表${label} ▾`;
+        }
+        return;
+      }
 
       // 手机「点段显译」
       const peekBtn = e.target.closest('[data-par-peek]');
@@ -722,7 +861,7 @@ if (text && page && metaEl) {
       mobileMode = normalizeMobileMode(p.parallelMobile);
 
       const nextPure = Boolean(p.pure);
-      const nextPrefParallel = Boolean(p.parallel);
+      const nextPrefParallel = Boolean(p[prefKey]);
       const parallelPrefChanged = nextPrefParallel !== lastPrefParallel;
       lastPrefParallel = nextPrefParallel;
 
@@ -748,7 +887,7 @@ if (text && page && metaEl) {
     });
 
     syncTriggerButtons();
-    if (!getPrefs().pure && (urlParallel || Boolean(getPrefs().parallel))) {
+    if (shouldDefaultParallel(parallelMeta, getPrefs(), urlView)) {
       setParallel(true, { save: false });
     }
 

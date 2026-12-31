@@ -14,6 +14,7 @@ export const DEFAULT_PREFS = Object.freeze({
   pure: false,
   others: true,
   parallel: false,
+  parallelForeign: true, // 外文原典带显式中文对照轨时默认双语对照，与中文古籍的 parallel 独立记忆
   parallelSwap: false,
   parallelMask: false,
   parallelMobile: 'para',
@@ -54,6 +55,7 @@ export function normalizePrefs(raw) {
     pure: typeof src.pure === 'boolean' ? src.pure : DEFAULT_PREFS.pure,
     others: typeof src.others === 'boolean' ? src.others : DEFAULT_PREFS.others,
     parallel: typeof src.parallel === 'boolean' ? src.parallel : DEFAULT_PREFS.parallel,
+    parallelForeign: typeof src.parallelForeign === 'boolean' ? src.parallelForeign : DEFAULT_PREFS.parallelForeign,
     parallelSwap: typeof src.parallelSwap === 'boolean' ? src.parallelSwap : DEFAULT_PREFS.parallelSwap,
     parallelMask: typeof src.parallelMask === 'boolean' ? src.parallelMask : DEFAULT_PREFS.parallelMask,
     parallelMobile: PARALLEL_MOBILE.has(src.parallelMobile) ? src.parallelMobile : DEFAULT_PREFS.parallelMobile,

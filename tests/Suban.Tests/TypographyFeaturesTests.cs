@@ -99,9 +99,169 @@ public sealed class TypographyFeaturesTests
         Assert.True(view.HasParallel);
         Assert.Equal(ReadingProfile.Multilingual, view.Profile);
         Assert.NotNull(view.Meta.Parallel);
+        Assert.True(view.Meta.Parallel!.DefaultOn);
         var track = Assert.Single(view.Meta.Parallel!.Tracks);
         Assert.Equal(ParallelProfiles.EnZh, track.Profile);
         Assert.Equal(2, track.Entries.Count);
+    }
+
+    [Fact]
+    public void ParallelTracks_AlignsVolumeTitleHeadingsTablesAndConvertsToHant()
+    {
+        var scripts = ScriptTables.LoadDefault();
+        var texts = new Dictionary<string, string>
+        {
+            ["sys-demo/full/01.md"] = """
+                # 系统方法 Part I. Foundations・Chapter 1. Control
+
+                ## Basic principle
+
+                A simple system responds to every disturbance with a matching action.
+
+                | Situation | Action |
+                | --- | --- |
+                | Drift | Adjust course |
+                | Noise | Filter signal |
+
+                ### Summary
+
+                Keep the loop closed.
+                """,
+            ["sys-demo/parallel/zh.md"] = """
+                # 系统方法 · 中文译文
+
+                - 轨道：中文译文
+                - 副标：逐段对译
+                - 语对：en-zh
+                - 语言：zh-Hans
+                - 原字：zh-Hans
+                - 对齐：paragraph
+
+                ## 01
+
+                - 标题：第一部分 基础・第 1 章 控制
+
+                ## 01::Basic principle
+
+                - 标题：基本原理
+
+                简单的系统会以对应的动作回应每一次扰动。
+
+                | 情形 | 做法 |
+                | --- | --- |
+                | 偏移 | 调整航向 |
+                | 噪声 | 过滤信号 |
+
+                ## 01::Summary
+
+                - 标题：小结
+
+                保持回路闭合。
+                """,
+        };
+        var catalog = new List<Book>
+        {
+            new("sys-demo", "工程", "系统方法", "Author", "matching action", "简介", "来源")
+            {
+                Era = "现代",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("sys-demo", "系统方法", "xuan"),
+            },
+        };
+
+        var libs = Library.Load(catalog, texts, scripts);
+        var hansBook = libs[Script.Hans].Find("sys-demo")!;
+        var hantBook = libs[Script.Hant].Find("sys-demo")!;
+
+        var hansView = ReaderView.OfVolume(hansBook, "01")!;
+        var hantView = ReaderView.OfVolume(hantBook, "01")!;
+
+        Assert.True(hansView.Meta.Parallel!.DefaultOn);
+        var hansTrack = Assert.Single(hansView.Meta.Parallel.Tracks);
+        Assert.Equal("第一部分 基础・第 1 章 控制", hansTrack.VolumeTitle);
+        Assert.Equal(2, hansTrack.Headings!.Count);
+        Assert.Equal("基本原理", hansTrack.Headings["p1"]);
+        Assert.Equal("小结", hansTrack.Headings["p2"]);
+        Assert.Equal(3, hansTrack.Entries.Count);
+        var tableEntry = hansTrack.Entries[1];
+        Assert.Empty(tableEntry.Texts);
+        Assert.Equal(3, tableEntry.Rows!.Count);
+        Assert.Equal(["偏移", "调整航向"], tableEntry.Rows[1]);
+
+        var hantTrack = Assert.Single(hantView.Meta.Parallel!.Tracks);
+        Assert.Equal("第一部分 基礎・第 1 章 控制", hantTrack.VolumeTitle);
+        Assert.Equal("調整航向", hantTrack.Entries[1].Rows![1][1]);
+        Assert.Equal("保持回路閉合。", hantTrack.Entries[2].Texts[0]);
+    }
+
+    [Fact]
+    public void ParallelTracks_KeepsBackwardCompatWithoutTablesAndRejectsBadTableShape()
+    {
+        var scripts = ScriptTables.LoadDefault();
+        var bookMd = """
+            # 简论 卷一
+
+            ## 第一节
+
+            第一段正文。
+
+            | 甲 | 乙 |
+            | --- | --- |
+            | 东 | 木 |
+
+            第二段正文。
+            """;
+        var catalog = new List<Book>
+        {
+            new("cn-demo", "诸子", "简论", "古人", "第一段正文", "简介", "来源")
+            {
+                Era = "战国",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("cn-demo", "简论", "xuan"),
+            },
+        };
+
+        // 不含表格译文的旧格式依然通过，且中文书 DefaultOn 为 false
+        var compat = Library.Load(catalog, new Dictionary<string, string>
+        {
+            ["cn-demo/full/01.md"] = bookMd,
+            ["cn-demo/parallel/zh.md"] = """
+                # 简论 · 白话
+
+                - 轨道：白话
+                - 对齐：paragraph
+
+                ## 01::第一节
+
+                第一段白话。
+
+                第二段白话。
+                """,
+        }, scripts);
+        var cnView = ReaderView.OfVolume(compat[Script.Hans].Find("cn-demo")!, "01")!;
+        Assert.False(cnView.Meta.Parallel!.DefaultOn);
+        Assert.Equal(2, cnView.Meta.Parallel.Tracks[0].Entries.Count);
+
+        // 译文表格行数不符时直接报错拒绝加载
+        Assert.Throws<InvalidDataException>(() => Library.Load(catalog, new Dictionary<string, string>
+        {
+            ["cn-demo/full/01.md"] = bookMd,
+            ["cn-demo/parallel/zh.md"] = """
+                # 简论 · 白话
+
+                - 轨道：白话
+                - 对齐：paragraph
+
+                ## 01::第一节
+
+                第一段白话。
+
+                | 甲 | 乙 |
+                | --- | --- |
+
+                第二段白话。
+                """,
+        }, scripts));
     }
 
     [Fact]
