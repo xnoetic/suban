@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { looksLikeInlineMath } from '../../../src/Suban/wwwroot/math-render.js';
 
 const root = new URL('../../../src/Suban/wwwroot/', import.meta.url);
 const scripts = readdirSync(root).filter((n) => n.endsWith('.js'));
@@ -32,4 +33,16 @@ test('行内公式的切法和后行断言的写法一致', () => {
     strings = strings.flatMap((s) => chars.map((c) => s + c));
     for (const s of strings) assert.deepEqual(cut(source, s), cut(before, s), JSON.stringify(s));
   }
+});
+
+test('looksLikeInlineMath 放过英文美元区间与填空线，保留真实公式', () => {
+  const prose = 'cost of US$6 billion is too low. NASA estimates US$100 billion.';
+  const start = prose.indexOf('$');
+  const end = prose.lastIndexOf('$');
+  assert.equal(looksLikeInlineMath(prose.slice(start + 1, end), prose, start, end), false);
+  assert.equal(looksLikeInlineMath('____, Students US'), false);
+  assert.equal(looksLikeInlineMath('5-', 'Price $5-$10', 6, 9), false);
+  assert.equal(looksLikeInlineMath('E = mc^2'), true);
+  assert.equal(looksLikeInlineMath('50 mol'), true);
+  assert.equal(looksLikeInlineMath('\\text{cost} = \\$6'), true);
 });

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.RegularExpressions;
 
 namespace Suban;
 
@@ -9,7 +10,7 @@ namespace Suban;
 /// </summary>
 public readonly record struct MathSpan(int StartRune, int EndRune, string Tex, bool Display);
 
-public static class MathSyntax
+public static partial class MathSyntax
 {
     public static bool HasMath(string? text) =>
         !string.IsNullOrEmpty(text) && text.Contains('$', StringComparison.Ordinal) && FindSpans(text).Count > 0;
@@ -75,19 +76,25 @@ public static class MathSyntax
                 continue;
             }
 
-            // 行内公式 $...$（单行、首尾不紧贴空白，避免误把金额 $5 当公式）
-            var end = FindClosingSingle(text, i + 1);
-            if (end > i + 1)
+            // 行内公式 $...$（单行、首尾不紧贴空白，避免误把金额 $5、US$6…US$100 当公式）
+            if (!IsCurrencyDollar(text, i))
             {
-                var inner = text[(i + 1)..end];
-                if (!char.IsWhiteSpace(inner[0]) && !char.IsWhiteSpace(inner[^1]) && LooksLikeMath(inner))
+                var end = FindClosingSingle(text, i + 1);
+                if (end > i + 1)
                 {
-                    var endIdx = end + 1;
-                    var lenRunes = AdvanceRunes(text, i, endIdx);
-                    (spans ??= []).Add(new(runePos, runePos + lenRunes, inner, Display: false));
-                    i = endIdx;
-                    runePos += lenRunes;
-                    continue;
+                    var inner = text[(i + 1)..end];
+                    if (!char.IsWhiteSpace(inner[0]) && !char.IsWhiteSpace(inner[^1])
+                        && !IsCurrencyDollar(text, end)
+                        && !(end + 1 < n && char.IsAsciiDigit(text[end + 1]))
+                        && LooksLikeMath(inner))
+                    {
+                        var endIdx = end + 1;
+                        var lenRunes = AdvanceRunes(text, i, endIdx);
+                        (spans ??= []).Add(new(runePos, runePos + lenRunes, inner, Display: false));
+                        i = endIdx;
+                        runePos += lenRunes;
+                        continue;
+                    }
                 }
             }
 
@@ -182,13 +189,78 @@ public static class MathSyntax
         return -1;
     }
 
-    /// <summary>过滤明显的非公式币值片段（例如两个美元价格夹着一大段中文），正常数学符号与字母直接放行。</summary>
+    /// <summary>紧跟在 US/CA/AU/HK/NT/NZ/SG/TW/MX 等两字母币种前缀之后且后接数字或下划线的 $ 视为货币符号。</summary>
+    private static bool IsCurrencyDollar(string text, int index)
+    {
+        if (index < 2 || index + 1 >= text.Length || text[index] != '$') return false;
+        var next = text[index + 1];
+        if (!char.IsAsciiDigit(next) && next != '_') return false;
+        if (index >= 3 && char.IsAsciiLetter(text[index - 3])) return false;
+        var prefix = text.AsSpan(index - 2, 2);
+        return prefix is "US" or "CA" or "AU" or "HK" or "NT" or "NZ" or "SG" or "TW" or "MX";
+    }
+
+    private static readonly HashSet<string> MathFunctionNames = new(StringComparer.Ordinal)
+    {
+        "sin", "cos", "tan", "cot", "sec", "csc", "log", "ln", "lg", "lim",
+        "max", "min", "mod", "exp", "det", "dim", "gcd", "lcm", "arg", "sgn",
+        "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    };
+
+    private static bool HasMathOperator(string s)
+    {
+        foreach (var c in s)
+            if (c is '=' or '+' or '-' or '*' or '/' or '^' or '_' or '<' or '>' or '|' or '~'
+                or '±' or '×' or '÷' or '≤' or '≥' or '≠' or '≈' or '→' or '⇌' or '°' or '(' or ')' or '[' or ']' or '{' or '}')
+                return true;
+        return false;
+    }
+
+    private static bool HasConsecutiveProseWords(string inner)
+    {
+        foreach (Match m in ConsecutiveWords().Matches(inner))
+        {
+            var first = m.Groups[1].Value;
+            var second = m.Groups[2].Value;
+            if (MathFunctionNames.Contains(first)) continue;
+            if (first.Any(char.IsAsciiLetterLower) || second.Any(char.IsAsciiLetterLower))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>过滤明显的非公式币值、填空线与英文散文片段，正常数学/化学公式直接放行。</summary>
     private static bool LooksLikeMath(string inner)
     {
         if (inner.Length > 320) return false;
-        // 如果以数字开头且紧跟空格加中文（如 "50 元和 100"），按普通文本放过
-        if (char.IsAsciiDigit(inner[0]) && inner.Any(c => c >= 0x4E00 && c <= 0x9FFF) && !inner.Contains('\\'))
+        if (inner.Contains('\\')) return true;
+        // 以数字或填空下划线开头且含汉字（如 "50 元和 100"、"____ 元"），按普通文本放过
+        if ((char.IsAsciiDigit(inner[0]) || inner[0] == '_') && inner.Any(c => c >= 0x4E00 && c <= 0x9FFF))
+            return false;
+        // 连续下划线（如 $____$）在 TeX 中是双下标语法错误，实为票价/表单填空线
+        if (inner.Contains("__", StringComparison.Ordinal))
+            return false;
+        // 行内公式不能以未闭合左括号结尾（如 "$50 ($x = 1$)" 截出的 "50 ("）
+        if (inner[^1] is '(' or '（')
+            return false;
+        // 句末标点后跟空白属于自然语言断句，不是行内公式
+        if (SentenceBreak().IsMatch(inner))
+            return false;
+        // 连续两个含小写字母的多字母英文词（排除 sin/cos 等数学函数名），属于英文散文区间
+        if (HasConsecutiveProseWords(inner))
+            return false;
+        // 数字开头且不含任何数学运算符，但含较长英文词（如 "6 billion"、"50 dollars"）
+        if (char.IsAsciiDigit(inner[0]) && !HasMathOperator(inner) && LongEnglishWord().IsMatch(inner))
             return false;
         return true;
     }
+
+    [GeneratedRegex(@"(?:\.\s+[A-Za-z]|[?!]\s+)")]
+    private static partial Regex SentenceBreak();
+
+    [GeneratedRegex(@"\b([A-Za-z']{2,})\s+([A-Za-z']{2,})\b")]
+    private static partial Regex ConsecutiveWords();
+
+    [GeneratedRegex(@"\b[A-Za-z][a-z]{3,}\b")]
+    private static partial Regex LongEnglishWord();
 }

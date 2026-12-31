@@ -97,6 +97,45 @@ export function renderTexToElement(target, tex, displayMode = false, katex = win
   }
 }
 
+const CURRENCY_PREFIXES = new Set(['US', 'CA', 'AU', 'HK', 'NT', 'NZ', 'SG', 'TW', 'MX']);
+const MATH_FUNCS = new Set([
+  'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'log', 'ln', 'lg', 'lim',
+  'max', 'min', 'mod', 'exp', 'det', 'dim', 'gcd', 'lcm', 'arg', 'sgn',
+  'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh',
+]);
+
+function isCurrencyDollar(text, index) {
+  if (index < 2 || index + 1 >= text.length || text[index] !== '$') return false;
+  const next = text[index + 1];
+  if (!((next >= '0' && next <= '9') || next === '_')) return false;
+  if (index >= 3 && /[A-Za-z]/.test(text[index - 3])) return false;
+  return CURRENCY_PREFIXES.has(text.slice(index - 2, index));
+}
+
+export function looksLikeInlineMath(tex, fullText = '', startIdx = -1, endIdx = -1) {
+  if (!tex || tex.length > 320) return false;
+  if (startIdx >= 0 && isCurrencyDollar(fullText, startIdx)) return false;
+  if (endIdx >= 0) {
+    if (isCurrencyDollar(fullText, endIdx)) return false;
+    if (endIdx + 1 < fullText.length && fullText[endIdx + 1] >= '0' && fullText[endIdx + 1] <= '9') return false;
+  }
+  if (tex.includes('\\')) return true;
+  if ((/^[0-9_]/.test(tex)) && /[\u4E00-\u9FFF]/.test(tex)) return false;
+  if (tex.includes('__')) return false;
+  if (tex.endsWith('(') || tex.endsWith('（')) return false;
+  if (/(?:\.\s+[A-Za-z]|[?!]\s+)/.test(tex)) return false;
+  const wordPairs = /\b([A-Za-z']{2,})\s+([A-Za-z']{2,})\b/g;
+  let pair;
+  while ((pair = wordPairs.exec(tex)) !== null) {
+    if (MATH_FUNCS.has(pair[1])) continue;
+    if (/[a-z]/.test(pair[1]) || /[a-z]/.test(pair[2])) return false;
+  }
+  if (/^[0-9]/.test(tex) && !/[=+\-*/^_<>|~±×÷≤≥≠≈→⇌°()[\]{}]/.test(tex) && /\b[A-Za-z][a-z]{3,}\b/.test(tex)) {
+    return false;
+  }
+  return true;
+}
+
 /** 把含行内 $...$ 或块级 $$...$$ 的纯文本安全渲染到容器（纯文本走 textNode，公式走 KaTeX）。 */
 export function renderRichText(container, text, katex = window.katex) {
   const s = String(text ?? '');
@@ -111,10 +150,14 @@ export function renderRichText(container, text, katex = window.katex) {
   let last = 0;
   let m;
   while ((m = re.exec(s)) !== null) {
-    if (m.index > last) container.append(document.createTextNode(s.slice(last, m.index)));
     const token = m[0];
     const display = token.startsWith('$$') && token.endsWith('$$');
     const tex = display ? token.slice(2, -2).trim() : token.slice(1, -1);
+    if (!display && !looksLikeInlineMath(tex, s, m.index, m.index + token.length - 1)) {
+      re.lastIndex = m.index + 1;
+      continue;
+    }
+    if (m.index > last) container.append(document.createTextNode(s.slice(last, m.index)));
     const holder = document.createElement('span');
     holder.className = display ? 'af-tex-display' : 'af-tex-inline';
     renderTexToElement(holder, tex, display, katex, { htmlOnly: false });
@@ -217,6 +260,6 @@ export async function hydrateMath(root = document) {
 }
 
 // 阅读页与书页自动启动公式渲染
-if (document.querySelector('.math[data-tex]')) {
+if (typeof document !== 'undefined' && document.querySelector('.math[data-tex]')) {
   hydrateMath();
 }
