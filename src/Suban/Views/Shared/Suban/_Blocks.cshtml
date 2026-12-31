@@ -140,6 +140,7 @@
         "plain" => (null, "", ""),
         "item-titled" => ("item item-titled", "strong", "lead"),
         "item" => (kind, "span", "item-no"),
+        "b-item" => (kind, "span", "b-mark"),
         "choice" => (kind, "span", "choice-no"),
         "q-item" => (kind, "span", "q-no"),
         "tb-alert" => (kind, "strong", "alert-lead"),
@@ -268,7 +269,7 @@
                 }
                 var (kindClass, leadTag, leadClass) = ModernStyle(mp.Kind);
                 var cls = kindClass is null ? defClass : defClass is null ? kindClass : $"{kindClass} {defClass}";
-                var lang = mp.Kind is "foreign" or "dialogue" or "q-item" or "choice" ? ForeignText.LangOf(p.Text) : null;
+                var lang = mp.Kind is "foreign" or "dialogue" or "q-item" or "choice" or "b-item" ? ForeignText.LangOf(p.Text) : null;
                 if (mp.Lead.Length == 0)
                 {
                     <p class="@cls" lang="@lang" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At)@RenderAttached(p.At)</p>

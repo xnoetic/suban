@@ -120,6 +120,18 @@ public sealed class DemoLibrary
 
 朗读下面这首诗，想一想诗人站在哪里。
 
+## 本节聚焦
+
+● 诗人登楼后看到了怎样的景象？
+
+● 尾联如何由写景转向说理？
+
+登楼望远是唐诗常见题材。
+
+▲ 鹳雀楼位置示意
+
+图 1-1
+
 ::: 诗
 白日依山尽，
 黄河入海流。
@@ -176,9 +188,15 @@ public sealed class DemoLibrary
 
 1. 默写全诗。
 
+2.基于诗中意象分析登高抒怀的层次。
+
 A. 仄起
 
-B. 平起
+B.平起
+
+#### 例 2
+
+一座高台高 $h_0$，求视野半径。
 """;
         var foreign = """
 # 第二课 Greetings　あいさつ　Приветствие
@@ -202,6 +220,26 @@ When people meet for the first time they usually shake hands and tell each other
 | 单词 | 音标 | 词性 | 释义 | 页码 |
 | morning | /ˈmɔːnɪŋ/ | n. | 早晨；上午 | p. 2 |
 | usually | /ˈjuːʒuəli/ | adv. | 通常；经常 | p. 12 |
+
+## Words and Expressions
+
+△exchange　/ɪksˈtʃeɪndʒ/　n. 交换；交流
+
+at last　终于；最终
+
+make an impression　留下好印象
+
+## *Project: Make a greeting card
+
+○ Write a short greeting to a new classmate.
+
+□ Share your card in groups.
+
+- A student greets a friend during a break.
+
+## *Expanding Your World
+
+Greetings vary across cultures and seasons.
 
 ## 日语
 

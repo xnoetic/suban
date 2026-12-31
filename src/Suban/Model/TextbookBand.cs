@@ -19,19 +19,30 @@ public sealed class TextbookBand(IReadOnlyList<Block> blocks)
         AfterFigure,
     }
 
-    private readonly ModernParagraph?[] _paragraphs = new ModernParagraph?[blocks.Count];
+    private readonly (ModernParagraph Value, bool InVocab)?[] _paragraphs = new (ModernParagraph, bool)?[blocks.Count];
     private int _level;
     private Ending _ending;
     private bool _bodyDone;
+    private bool _sawFocusItems;
 
     /// <summary>正开着的栏目种类；没有则为 null。</summary>
     public string? Kind { get; private set; }
 
     /// <summary>第 <paramref name="i"/> 段的语义分类。一段会被问到几次，只算一遍。</summary>
-    public ModernParagraph Paragraph(int i) => _paragraphs[i] ??= ReaderView.ClassifyModernParagraph(
-        ((Paragraph)blocks[i]).Text,
-        nextIsTable: i + 1 < blocks.Count && blocks[i + 1] is Table,
-        prevIsTable: i > 0 && blocks[i - 1] is Table);
+    public ModernParagraph Paragraph(int i)
+    {
+        var inVocab = Kind == "vocab";
+        if (_paragraphs[i] is { } cached && cached.InVocab == inVocab)
+            return cached.Value;
+        var value = ReaderView.ClassifyModernParagraph(
+            ((Paragraph)blocks[i]).Text,
+            nextIsTable: i + 1 < blocks.Count && blocks[i + 1] is Table,
+            prevIsTable: i > 0 && blocks[i - 1] is Table,
+            inVocabBand: inVocab,
+            inHyphenTalk: ReaderView.IsHyphenTalk(blocks, i));
+        _paragraphs[i] = (value, inVocab);
+        return value;
+    }
 
     public bool EndsBefore(int i, bool startsAnother, bool absorbed)
     {
@@ -42,7 +53,8 @@ public sealed class TextbookBand(IReadOnlyList<Block> blocks)
         var kind = Paragraph(i).Kind;
         return _ending switch
         {
-            Ending.AfterParagraph => true,
+            Ending.AfterParagraph => kind is not ("b-item" or "item" or "item-titled" or "q-item")
+                && !(_sawFocusItems && IsShortQuestion(((Paragraph)blocks[i]).Text)),
             Ending.AfterQuestions => kind is "plain" or "entry" or "fig-caption",
             Ending.AfterFigure => kind is "plain" or "entry",
             _ => false,
@@ -54,10 +66,11 @@ public sealed class TextbookBand(IReadOnlyList<Block> blocks)
         Kind = rubric.Kind;
         _level = heading.Level;
         _bodyDone = false;
+        _sawFocusItems = false;
         _ending = rubric.Kind switch
         {
-            "method" when Starts("学习聚焦", "學習聚焦", "学习目标", "學習目標") => Ending.AfterParagraph,
-            "think" when Starts("思考与讨论", "思考與討論") => Ending.AfterQuestions,
+            "method" when Starts("学习聚焦", "學習聚焦", "学习目标", "學習目標", "本节聚焦", "本節聚焦") => Ending.AfterParagraph,
+            "think" when Starts("思考与讨论", "思考與討論", "思考·讨论", "思考·討論", "思考・讨论", "思考・討論", "思考.讨论", "思考.討論") => Ending.AfterQuestions,
             "lab" when Starts("实验", "實驗") && !heading.Text.Contains("探究") && !Starts("实验活动", "實驗活動") => Ending.AfterFigure,
             _ => Ending.AtHeading,
         };
@@ -73,11 +86,21 @@ public sealed class TextbookBand(IReadOnlyList<Block> blocks)
     /// <summary>栏目里排过一块，记下它的主体是不是已经排完。</summary>
     public void Pass(int i, bool absorbed)
     {
-        if (Kind is null || _bodyDone || absorbed) return;
+        if (Kind is null || absorbed) return;
+        if (_ending == Ending.AfterParagraph && IsProse(i))
+        {
+            var text = ((Paragraph)blocks[i]).Text;
+            var k = Paragraph(i).Kind;
+            if (k is "b-item" or "item" or "item-titled" or "q-item"
+                || IsShortQuestion(text)
+                || text.EndsWith('：') || text.EndsWith(':'))
+                _sawFocusItems = true;
+        }
+        if (_bodyDone) return;
         _bodyDone = blocks[i] is Table || _ending switch
         {
             Ending.AfterParagraph => blocks[i] is Paragraph,
-            Ending.AfterQuestions => IsProse(i) && Paragraph(i).Kind is "item" or "item-titled" or "q-item",
+            Ending.AfterQuestions => IsProse(i) && Paragraph(i).Kind is "item" or "item-titled" or "q-item" or "b-item",
             Ending.AfterFigure => IsProse(i) && Paragraph(i).Kind is "fig-caption",
             _ => false,
         };
@@ -86,4 +109,10 @@ public sealed class TextbookBand(IReadOnlyList<Block> blocks)
     public void Close() => Kind = null;
 
     private bool IsProse(int i) => blocks[i] is Paragraph p && !MathSyntax.IsDisplayBlock(p.Text);
+
+    private static bool IsShortQuestion(string text)
+    {
+        var t = text.TrimEnd();
+        return t.Length is > 0 and <= 60 && (t[^1] is '？' or '?') && !t.Contains('。');
+    }
 }
