@@ -8,8 +8,9 @@ namespace Suban;
 /// <summary>一部书的封面配置与 SVG 代码。全部存在 Supabase 的 dengxia_books 表里。</summary>
 public sealed record BookCover(string Paper, string Ink, int[] Cut, string Svg, string Hash)
 {
-    private readonly Lazy<PreCompressed> _packed = new(() => PreCompressed.From(Svg, CompressionLevel.Optimal));
-    private readonly Lazy<string> _dataUri = new(() => Covers.EncodeDataUri(Svg));
+    // 宿主热刷新时书会一直用着，万一算到一半内存不够，不能把那次的错也记住，下次用到再算。
+    private readonly Lazy<PreCompressed> _packed = new(() => PreCompressed.From(Svg, CompressionLevel.Optimal), LazyThreadSafetyMode.PublicationOnly);
+    private readonly Lazy<string> _dataUri = new(() => Covers.EncodeDataUri(Svg), LazyThreadSafetyMode.PublicationOnly);
 
     public PreCompressed Packed => _packed.Value;
     public string DataUri => _dataUri.Value;

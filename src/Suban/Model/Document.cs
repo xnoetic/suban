@@ -186,13 +186,25 @@ public sealed record Volume(string Slug, string Title, IReadOnlyList<Block> Bloc
 
     private static readonly ConditionalWeakTable<IReadOnlyList<Block>, VolumeText> TextCache = new();
 
+    /// <summary>
+    /// 整卷连成的一串，用到时现拼，只松松地留着：接连用几次不必重拼，内存一收拾就放掉。
+    /// 没变的书跨许多次热刷新一直用着，要是都留住，看过多少卷就多占多少。
+    /// </summary>
     private sealed class VolumeText(IReadOnlyList<Block> blocks)
     {
-        private readonly Lazy<string> _plain = new(() => string.Join('\n', blocks.Where(b => b.At >= 0).Select(Library.PlainText)));
-        private Lazy<Rune[]>? _runes;
+        private WeakReference<string>? _plain;
+        private WeakReference<Rune[]>? _runes;
 
-        public string Plain => _plain.Value;
-        public Rune[] Runes => LazyInitializer.EnsureInitialized(ref _runes, () => new(() => [.. Plain.EnumerateRunes()])).Value;
+        public string Plain => Kept(ref _plain, () => string.Join('\n', blocks.Where(b => b.At >= 0).Select(Library.PlainText)));
+        public Rune[] Runes => Kept(ref _runes, () => [.. Plain.EnumerateRunes()]);
+
+        private static T Kept<T>(ref WeakReference<T>? at, Func<T> make) where T : class
+        {
+            if (at?.TryGetTarget(out var kept) == true) return kept;
+            var made = make();
+            at = new(made);
+            return made;
+        }
     }
 
     public IEnumerable<Heading> Headings => Blocks.OfType<Heading>();
@@ -320,12 +332,18 @@ public sealed partial class Library
     public Library Only(Func<string, bool> sees) =>
         new() { Books = [.. Books.Where(b => sees(b.Id))], Lang = Lang, Scripts = Scripts };
 
-    /// <summary>读一次底本，备好简体和繁体两套。可选传入 <paramref name="attachExtensions"/> 挂载宿主扩展块。</summary>
+    /// <summary>
+    /// 读一次底本，备好简体和繁体两套。可选传入 <paramref name="attachExtensions"/> 挂载宿主扩展块；
+    /// <paramref name="inParallel"/> 是几部书同时读，用满所有 CPU，此时 attachExtensions 会被几个线程同时调用；
+    /// <paramref name="kept"/> 里是已经读好的简繁两套，直接拿来用，不再读它的底本。
+    /// </summary>
     public static IReadOnlyDictionary<string, Library> Load(
         IReadOnlyList<Book> catalog,
         IReadOnlyDictionary<string, string> texts,
         ScriptTables scripts,
-        Func<Book, IReadOnlyDictionary<string, string>, Book>? attachExtensions = null)
+        Func<Book, IReadOnlyDictionary<string, string>, Book>? attachExtensions = null,
+        bool inParallel = false,
+        IReadOnlyDictionary<string, (Book Hans, Book Hant)>? kept = null)
     {
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var b in catalog)
@@ -350,19 +368,34 @@ public sealed partial class Library
                 throw new InvalidDataException($"《{b.Title}》的年代「{b.Era}」不在支持的朝代次序里。");
         }
 
-        var books = shelf.Select(b => Read(b, texts, attachExtensions)).ToList();
-        return new[] { Script.Hans, Script.Hant }
-            .ToDictionary(lang => lang, lang => new Library { Lang = lang, Scripts = scripts, Books = [.. books.Select(b => b.In(lang, scripts))] });
+        string[] langs = [Script.Hans, Script.Hant];
+        var books = langs.ToDictionary(lang => lang, _ => new Book[shelf.Count]);
+        var paths = texts.Keys.ToLookup(path => path.Split('/', 2)[0], StringComparer.Ordinal);
+        void One(int i)
+        {
+            if (kept is not null && kept.TryGetValue(shelf[i].Id, out var had))
+            {
+                (books[Script.Hans][i], books[Script.Hant][i]) = had;
+                return;
+            }
+            // 只拿这部书自己的几篇，读完就丢：宿主的底本可能是压着存的，每取一次都要解开。
+            var book = Read(shelf[i], paths[shelf[i].Id].ToDictionary(path => path, path => texts[path], StringComparer.Ordinal), attachExtensions);
+            foreach (var lang in langs) books[lang][i] = book.In(lang, scripts);
+        }
+        if (inParallel) Parallel.For(0, shelf.Count, One);
+        else for (var i = 0; i < shelf.Count; i++) One(i);
+        return langs.ToDictionary(lang => lang, lang => new Library { Lang = lang, Scripts = scripts, Books = books[lang] });
     }
 
     private static Book Read(Book book, IReadOnlyDictionary<string, string> texts, Func<Book, IReadOnlyDictionary<string, string>, Book>? attachExtensions)
     {
         // 只有一篇的是 full.md，分卷的在 full/ 里。《素问》在《灵枢》之前，其余按文件名。
-        var files = texts.Keys.Where(f => f == $"{book.Id}/full.md" || f.StartsWith($"{book.Id}/full/"))
+        string single = $"{book.Id}/full.md", folder = $"{book.Id}/full/";
+        var files = texts.Keys.Where(f => f == single || f.StartsWith(folder, StringComparison.Ordinal))
             .OrderBy(f => f.Contains("/lingshu")).ThenBy(f => f, StringComparer.Ordinal).ToList();
         if (files.Count == 0)
             throw new InvalidDataException($"没有《{book.Title}》的原文。");
-        if (files.Count > 1 && files.Contains($"{book.Id}/full.md"))
+        if (files.Count > 1 && files.Contains(single))
             throw new InvalidDataException($"《{book.Title}》同时有 full.md 和 full/*.md，请核对底本。");
         book = book with { Volumes = [.. files.Select(f => ReadVolume(f, texts[f], book.NotesInline))] };
         if (texts.TryGetValue($"{book.Id}/gloss.md", out var gloss))

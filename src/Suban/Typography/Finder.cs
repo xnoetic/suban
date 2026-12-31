@@ -20,21 +20,36 @@ public sealed class Finder
     // 只常驻检索需要的字串。码点、偏移表仅在命中或展开该卷批校时构造。
     private sealed record Entry(Book Book, Volume Volume, Lazy<string> Letters);
     private readonly ScriptTables _scripts;
-    private readonly IReadOnlyList<Entry> _pages;
     private readonly IReadOnlyList<IReadOnlyList<Entry>> _books;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<Entry>> _byBook;
     private readonly Func<string, bool> _sees = _ => true;
 
-    public Finder(Library library, ScriptTables scripts)
+    /// <summary>
+    /// 给了上一份，没重读的书就接着用它算好的字串；简繁表变了的，只有出现改动过的词的那几卷要重算。
+    /// 还没算过的另起一个：算到一半内存不够的，会一直记着那次的错，不能带过来。
+    /// </summary>
+    public Finder(Library library, ScriptTables scripts, Finder? before = null)
     {
         _scripts = scripts;
-        _pages = [.. library.Books.SelectMany(book => book.Volumes.Select(volume =>
-            new Entry(book, volume, new(() => LettersOf(volume.Plain, scripts, null)))))];
-        _books = [.. _pages.GroupBy(e => e.Book.Id, StringComparer.Ordinal).Select(g => (IReadOnlyList<Entry>)[.. g])];
+        var words = before is null || before._scripts == scripts ? null : scripts.Unlike(before._scripts);
+        _books = [.. library.Books.Where(book => book.Volumes.Count > 0).Select(IReadOnlyList<Entry> (book) =>
+        {
+            if (before is null || !before._byBook.TryGetValue(book.Id, out var had) || !ReferenceEquals(had[0].Book, book))
+                return [.. book.Volumes.Select(volume => Unread(book, volume, scripts))];
+            return [.. had.Select(e => e.Letters.IsValueCreated && (words is null || !e.Volume.Plain.AsSpan().ContainsAny(words))
+                ? e : Unread(book, e.Volume, scripts))];
+        })];
         _byBook = _books.ToDictionary(g => g[0].Book.Id, StringComparer.Ordinal);
     }
 
-    private Finder(Finder all, Func<string, bool> sees) => (_scripts, _pages, _books, _byBook, _sees) = (all._scripts, all._pages, all._books, all._byBook, sees);
+    // 单独写成一个方法：字串用到时才算，在那以前它记着这里的全部变量。写在上面会把上一份也记住，历次换下来的旧书目就都收不回来了。
+    private static Entry Unread(Book book, Volume volume, ScriptTables scripts) =>
+        new(book, volume, new(() => LettersOf(volume.Plain, scripts, null)));
+
+    private Finder(Finder all, Func<string, bool> sees) => (_scripts, _books, _byBook, _sees) = (all._scripts, all._books, all._byBook, sees);
+
+    /// <summary>检索字串已经算好的有几卷。供宿主核对热刷新以后接着用了多少。</summary>
+    public int Ready => _books.Sum(book => book.Count(e => e.Letters.IsValueCreated));
 
     /// <summary>共享索引，计数前跳过读者看不见的书。</summary>
     public Finder Only(Func<string, bool> sees) => new(this, id => _sees(id) && sees(id));

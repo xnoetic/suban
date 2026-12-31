@@ -30,8 +30,11 @@ public static partial class TextFormat
             throw new InvalidDataException($"{file} 开头没有书名。");
 
         var blocks = Body(chunks.Skip(1), c => notesInline ? SplitNotes(c) : [Classify(c)]);
-        return new Volume(Path.GetFileNameWithoutExtension(file), title.Groups[1] is { Length: > 0 } t ? t.Value : "全书", [.. Place(blocks)]);
+        return new Volume(Path.GetFileNameWithoutExtension(file), title.Groups[1] is { Length: > 0 } t ? t.Value : WholeBook, [.. Place(blocks)]);
     }
+
+    /// <summary>只有一篇、开头没写卷名的，卷名就用这个。</summary>
+    public const string WholeBook = "全书";
 
     /// <summary>
     /// 逐段解析正文。标题按出现次序编号；「::: 诗」「::: 剧本」与「:::」之间的段落按诗节、话剧排，
