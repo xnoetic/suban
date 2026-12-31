@@ -126,6 +126,14 @@ public sealed class TypographyFeaturesTests
         Assert.Empty(MathSyntax.FindSpans(text));
     }
 
+    [Theory]
+    [InlineData(@"a-7=$\frac{1}{a}$7；", @"\frac{1}{a}")]
+    [InlineData(@"北纬 $39^\circ$54'27''", @"39^\circ")]
+    [InlineData(@"（$\frac{3}{4}$2）和 $x$2", @"\frac{3}{4}¦x")]
+    [InlineData(@"规定，$0! = 1$。", "0! = 1")]
+    public void MathSyntax_KeepsFormulasFollowedByDigitsAndFactorials(string text, string expected) =>
+        Assert.Equal(expected, string.Join('¦', MathSyntax.FindSpans(text).Select(s => s.Tex)));
+
     [Fact]
     public void MathSyntax_StillMatchesRealInlineMathAfterCurrencyAmounts()
     {

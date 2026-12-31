@@ -45,4 +45,8 @@ test('looksLikeInlineMath 放过英文美元区间与填空线，保留真实公
   assert.equal(looksLikeInlineMath('E = mc^2'), true);
   assert.equal(looksLikeInlineMath('50 mol'), true);
   assert.equal(looksLikeInlineMath('\\text{cost} = \\$6'), true);
+  // 公式后面紧跟数字的不是金额，阶乘的叹号不是断句
+  for (const [tex, text] of [['\\frac{1}{a}', '$\\frac{1}{a}$7'], ['39^\\circ', '$39^\\circ$54'], ['x', '$x$2'], ['0! = 1', '$0! = 1$']]) {
+    assert.equal(looksLikeInlineMath(tex, text, 0, tex.length + 1), true, text);
+  }
 });

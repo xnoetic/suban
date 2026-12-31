@@ -163,7 +163,7 @@ public static partial class TextFormat
             return new Case(lines[0].Split('　'), lines[1].Split('　'));
         }
         if (chunk.StartsWith('|'))
-            return new Table([.. chunk.Split('\n').Where(l => !TableRule().IsMatch(l)).Select(l => SplitTableCells(l))]);
+            return new Table([.. chunk.Split('\n').Where((l, i) => !IsTableRule(l, i)).Select(SplitTableCells)]);
         var note = NoteLabel().Match(chunk);
         if (note.Success) return new Note(note.Value, chunk[note.Length..], Annotations.AuthorKeyOf(note.Value));
         return StandaloneParen().IsMatch(chunk) ? new Note("", chunk, "aside") : new Paragraph(chunk);
@@ -409,7 +409,7 @@ public static partial class TextFormat
                 continue;
             }
             var cells = SplitTableCells(l);
-            if (TableRule().IsMatch(l))
+            if (IsTableRule(l, i))
             {
                 hasRule = true;
                 if (cols is not null && cells.Length != cols.Value)
@@ -512,6 +512,9 @@ public static partial class TextFormat
         for (var i = 0; i < parts.Length; i++) parts[i] = parts[i].Trim();
         return parts;
     }
+
+    /// <summary>分隔行只可能是表头下面那一行（或没有表头时的第一行）；再往下的「| - | - |」是填了短横的数据。</summary>
+    private static bool IsTableRule(string line, int index) => index <= 1 && TableRule().IsMatch(line);
 
     // 遵循 GFM 表格分隔行规范：至少含一个「|」且每栏分隔段均含至少一个「-」，避免把留空数据行「| | | |」误判为分隔线。
     [GeneratedRegex(@"^\s*(?:\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?|:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?)\s*$")]

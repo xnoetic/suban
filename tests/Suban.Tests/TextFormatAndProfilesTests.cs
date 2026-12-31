@@ -163,4 +163,23 @@ public sealed class TextFormatAndProfilesTests
         Assert.Equal(["项目"], table.Rows[0]);
         Assert.Equal([""], table.Rows[1]);
     }
+
+    [Fact]
+    public void DashesFilledInADataRowAreNotADelimiterRow()
+    {
+        var md = """
+# 实验记录 卷一
+
+| 编号 | 现象 |
+| --- | --- |
+| 1 | 无 |
+| - | - |
+""";
+        var table = Assert.Single(TextFormat.ReadVolume("01.md", md, notesInline: false).Blocks.OfType<Table>());
+        Assert.Equal(3, table.Rows.Count);
+        Assert.Equal(["-", "-"], table.Rows[2]);
+
+        var (issues, _) = TextFormat.CheckWorkVolume("01", md, "实验记录", notesInline: false);
+        Assert.Empty(issues);
+    }
 }

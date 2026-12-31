@@ -112,18 +112,20 @@ function isCurrencyDollar(text, index) {
   return CURRENCY_PREFIXES.has(text.slice(index - 2, index));
 }
 
+/** 与 MathSyntax.cs 的 FindSpans / LooksLikeMath 同一套判断，改一边要一起改。 */
 export function looksLikeInlineMath(tex, fullText = '', startIdx = -1, endIdx = -1) {
   if (!tex || tex.length > 320) return false;
   if (startIdx >= 0 && isCurrencyDollar(fullText, startIdx)) return false;
   if (endIdx >= 0) {
     if (isCurrencyDollar(fullText, endIdx)) return false;
-    if (endIdx + 1 < fullText.length && fullText[endIdx + 1] >= '0' && fullText[endIdx + 1] <= '9') return false;
+    // 「$5-$10」：闭合 $ 后面的数字是下一个金额。「$\frac{1}{a}$7」「$39^\circ$54′」仍是公式。
+    if (/^[0-9]/.test(tex) && !tex.includes('\\') && /[0-9]/.test(fullText[endIdx + 1] ?? '')) return false;
   }
   if (tex.includes('\\')) return true;
   if ((/^[0-9_]/.test(tex)) && /[\u4E00-\u9FFF]/.test(tex)) return false;
   if (tex.includes('__')) return false;
   if (tex.endsWith('(') || tex.endsWith('（')) return false;
-  if (/(?:\.\s+[A-Za-z]|[?!]\s+)/.test(tex)) return false;
+  if (/(?:\.\s+[A-Za-z]|[?!]\s+[A-Z])/.test(tex)) return false;
   const wordPairs = /\b([A-Za-z']{2,})\s+([A-Za-z']{2,})\b/g;
   let pair;
   while ((pair = wordPairs.exec(tex)) !== null) {

@@ -85,7 +85,7 @@ public static partial class MathSyntax
                     var inner = text[(i + 1)..end];
                     if (!char.IsWhiteSpace(inner[0]) && !char.IsWhiteSpace(inner[^1])
                         && !IsCurrencyDollar(text, end)
-                        && !(end + 1 < n && char.IsAsciiDigit(text[end + 1]))
+                        && !(end + 1 < n && char.IsAsciiDigit(text[end + 1]) && IsBareAmount(inner))
                         && LooksLikeMath(inner))
                     {
                         var endIdx = end + 1;
@@ -200,6 +200,12 @@ public static partial class MathSyntax
         return prefix is "US" or "CA" or "AU" or "HK" or "NT" or "NZ" or "SG" or "TW" or "MX";
     }
 
+    /// <summary>
+    /// 「$5-$10」里的「5-」：以数字开头又没有 TeX 命令。只有这时闭合 $ 后面的数字才说明它是下一个金额；
+    /// 「$\frac{1}{a}$7」「$39^\circ$54′」后面紧跟数字的仍是公式。
+    /// </summary>
+    private static bool IsBareAmount(string inner) => char.IsAsciiDigit(inner[0]) && !inner.Contains('\\');
+
     private static readonly HashSet<string> MathFunctionNames = new(StringComparer.Ordinal)
     {
         "sin", "cos", "tan", "cot", "sec", "csc", "log", "ln", "lg", "lim",
@@ -243,7 +249,7 @@ public static partial class MathSyntax
         // 行内公式不能以未闭合左括号结尾（如 "$50 ($x = 1$)" 截出的 "50 ("）
         if (inner[^1] is '(' or '（')
             return false;
-        // 句末标点后跟空白属于自然语言断句，不是行内公式
+        // 句末标点后另起一句属于自然语言断句，不是行内公式；「0! = 1」的叹号是阶乘
         if (SentenceBreak().IsMatch(inner))
             return false;
         // 连续两个含小写字母的多字母英文词（排除 sin/cos 等数学函数名），属于英文散文区间
@@ -255,7 +261,7 @@ public static partial class MathSyntax
         return true;
     }
 
-    [GeneratedRegex(@"(?:\.\s+[A-Za-z]|[?!]\s+)")]
+    [GeneratedRegex(@"(?:\.\s+[A-Za-z]|[?!]\s+[A-Z])")]
     private static partial Regex SentenceBreak();
 
     [GeneratedRegex(@"\b([A-Za-z']{2,})\s+([A-Za-z']{2,})\b")]
