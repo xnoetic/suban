@@ -89,3 +89,7 @@ node --test tests/Suban.Tests/js/*.test.mjs
 # 启动六类文体预览 Demo
 dotnet run --project samples/Suban.Demo --urls http://localhost:5199
 ```
+
+## 许可
+
+[Apache-2.0](LICENSE)。自带的霞鹜文楷、KaTeX 和 ICU 简繁数据各按自己的许可证，见 [NOTICE](NOTICE)。
