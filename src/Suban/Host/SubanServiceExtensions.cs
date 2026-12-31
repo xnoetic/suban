@@ -19,6 +19,22 @@ public static class SubanServiceExtensions
         return services;
     }
 
+    /// <summary>
+    /// 注册全局块级局部视图覆写映射（可单独调用，也可与 <see cref="AddSuban"/> 配合，支持多次调用累加）。
+    /// </summary>
+    public static IServiceCollection AddSubanBlockViews(
+        this IServiceCollection services,
+        Action<BlockViewOverrides> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var existing = services.LastOrDefault(d => d.ServiceType == typeof(BlockViewOverrides))?.ImplementationInstance as BlockViewOverrides;
+        var overrides = existing ?? new BlockViewOverrides();
+        configure(overrides);
+        if (existing is null)
+            services.AddSingleton(overrides);
+        return services;
+    }
+
     public static WebApplication MapSubanAssets(this WebApplication app)
     {
         app.MapAssets();

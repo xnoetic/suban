@@ -4,7 +4,7 @@ namespace Suban;
 /// 现代教材栏目带（<c>&lt;section class="tb-band"&gt;</c>）从哪里开始、到哪里收住。
 /// 视图逐块往下走，先问 <see cref="EndsBefore"/>，再 <see cref="Open"/> 或 <see cref="Pass"/>。
 /// </summary>
-internal sealed class TextbookBand(IReadOnlyList<Block> blocks)
+public sealed class TextbookBand(IReadOnlyList<Block> blocks)
 {
     /// <summary>底本没有写「---」时，栏目在哪里自动收住。</summary>
     private enum Ending

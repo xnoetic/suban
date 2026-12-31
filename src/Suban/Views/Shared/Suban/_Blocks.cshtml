@@ -1,10 +1,24 @@
 @using System.Text.Encodings.Web
 @using Microsoft.AspNetCore.Html
+@using Microsoft.Extensions.DependencyInjection
 @inject HtmlEncoder Encoder
-@inject IBlockExtensionRenderer Extensions
 @model IReadOnlyList<Block>
 @{
     var reader = ViewData["ReaderView"] as ReaderView;
+    var hostOptions = ViewData["ReaderHost"] as ReaderHostOptions;
+    var services = ViewContext?.HttpContext?.RequestServices;
+    var extensions = services?.GetService<IBlockExtensionRenderer>() ?? NullBlockExtensionRenderer.Instance;
+    var diBlockViews = services?.GetService<BlockViewOverrides>();
+    bool TryResolveOverride(Block b, out string viewName, out object viewModel)
+    {
+        if (hostOptions?.BlockViews is { } hostViews && hostViews.TryResolve(b, out viewName, out viewModel))
+            return true;
+        if (diBlockViews is not null && diBlockViews.TryResolve(b, out viewName, out viewModel))
+            return true;
+        viewName = "";
+        viewModel = b;
+        return false;
+    }
     var isModern = reader?.IsModern == true;
     var isNovel = reader?.IsNovel == true;
     var footnoteMap = reader?.FootnoteMap;
@@ -290,7 +304,18 @@
             </details>
             break;
         case CommentaryGroup cm:
-            <partial name="Suban/_Commentary" model="cm" />
+            if (TryResolveOverride(cm, out var cmView, out var cmModel))
+            {
+                <partial name="@cmView" model="cmModel" />
+            }
+            else if (extensions.CanRender(cm, reader))
+            {
+                @extensions.Render(cm, reader)
+            }
+            else
+            {
+                <partial name="Suban/_Commentary" model="cm" />
+            }
             break;
         case Stanza st:
             <div class="stanza" data-at="@(st.At >= 0 ? st.At : (int?)null)">@RenderStanza(st)</div>
@@ -302,22 +327,51 @@
             <p class="drama-line@(dl.IsVerse ? " is-verse" : null)" data-at="@dl.At">@RenderDramaLine(dl)@RenderAttached(dl.At)</p>
             break;
         case Illustration il:
-            <figure class="suban-figure">
-                <img src="@il.Src" alt="@il.Alt" width="@il.Width" height="@il.Height" loading="lazy" decoding="async" />
-                @if (!string.IsNullOrWhiteSpace(il.Caption) || !string.IsNullOrWhiteSpace(il.SourceNote))
-                {
-                    <figcaption>
-                        @if (!string.IsNullOrWhiteSpace(il.Caption)) { <span>@il.Caption</span> }
-                        @if (!string.IsNullOrWhiteSpace(il.SourceNote)) { <span class="suban-figure-src">@il.SourceNote</span> }
-                    </figcaption>
-                }
-            </figure>
+            if (TryResolveOverride(il, out var ilView, out var ilModel))
+            {
+                <partial name="@ilView" model="ilModel" />
+            }
+            else if (extensions.CanRender(il, reader))
+            {
+                @extensions.Render(il, reader)
+            }
+            else
+            {
+                <figure class="suban-figure">
+                    <img src="@il.Src" alt="@il.Alt" width="@il.Width" height="@il.Height" loading="lazy" decoding="async" />
+                    @if (!string.IsNullOrWhiteSpace(il.Caption) || !string.IsNullOrWhiteSpace(il.SourceNote))
+                    {
+                        <figcaption>
+                            @if (!string.IsNullOrWhiteSpace(il.Caption)) { <span>@il.Caption</span> }
+                            @if (!string.IsNullOrWhiteSpace(il.SourceNote)) { <span class="suban-figure-src">@il.SourceNote</span> }
+                        </figcaption>
+                    }
+                </figure>
+            }
             break;
         case CustomBlock cb:
-            @Extensions.Render(cb, reader)
+            if (TryResolveOverride(cb, out var cbView, out var cbModel))
+            {
+                <partial name="@cbView" model="cbModel" />
+            }
+            else
+            {
+                @extensions.Render(cb, reader)
+            }
             break;
         case Case c:
-            <partial name="Suban/_Case" model="c" />
+            if (TryResolveOverride(c, out var cView, out var cModel))
+            {
+                <partial name="@cView" model="cModel" />
+            }
+            else if (extensions.CanRender(c, reader))
+            {
+                @extensions.Render(c, reader)
+            }
+            else
+            {
+                <partial name="Suban/_Case" model="c" />
+            }
             break;
         case Table t:
             var tableSpans = reader?.SpansFor(t.At) ?? [];
@@ -345,7 +399,24 @@
             <p class="elision" title="此处有删节">……</p>
             break;
         case Figure f:
-            @Extensions.Render(f, reader)
+            if (TryResolveOverride(f, out var fView, out var fModel))
+            {
+                <partial name="@fView" model="fModel" />
+            }
+            else
+            {
+                @extensions.Render(f, reader)
+            }
+            break;
+        default:
+            if (TryResolveOverride(block, out var extView, out var extModel))
+            {
+                <partial name="@extView" model="extModel" />
+            }
+            else if (extensions.CanRender(block, reader))
+            {
+                @extensions.Render(block, reader)
+            }
             break;
     }
     if (standaloneFn is not null)
