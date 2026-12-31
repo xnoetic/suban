@@ -163,7 +163,7 @@ public static partial class TextFormat
             return new Case(lines[0].Split('　'), lines[1].Split('　'));
         }
         if (chunk.StartsWith('|'))
-            return new Table([.. chunk.Split('\n').Where(l => !TableRule().IsMatch(l)).Select(l => l.Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray())]);
+            return new Table([.. chunk.Split('\n').Where((l, i) => !IsTableRule(l, i)).Select(SplitTableCells)]);
         var note = NoteLabel().Match(chunk);
         if (note.Success) return new Note(note.Value, chunk[note.Length..], Annotations.AuthorKeyOf(note.Value));
         return StandaloneParen().IsMatch(chunk) ? new Note("", chunk, "aside") : new Paragraph(chunk);
@@ -408,8 +408,8 @@ public static partial class TextFormat
                 add(c.Line + i, "bad_table", "表格每一行都要以「|」开头。", "补齐这一行的「|」，或用空行把后面的正文分开。");
                 continue;
             }
-            var cells = l.Trim('|').Split('|');
-            if (TableRule().IsMatch(l))
+            var cells = SplitTableCells(l);
+            if (IsTableRule(l, i))
             {
                 hasRule = true;
                 if (cols is not null && cells.Length != cols.Value)
@@ -503,7 +503,21 @@ public static partial class TextFormat
     [GeneratedRegex(@"^(..　){3}..\n(..　)+..$")]
     private static partial Regex CaseText();
 
-    [GeneratedRegex(@"^[\s|:-]+$")]
+    private static string[] SplitTableCells(string line)
+    {
+        var s = line.AsSpan().Trim();
+        if (s.Length > 0 && s[0] == '|') s = s[1..];
+        if (s.Length > 0 && s[^1] == '|') s = s[..^1];
+        var parts = s.ToString().Split('|');
+        for (var i = 0; i < parts.Length; i++) parts[i] = parts[i].Trim();
+        return parts;
+    }
+
+    /// <summary>分隔行只可能是表头下面那一行（或没有表头时的第一行）；再往下的「| - | - |」是填了短横的数据。</summary>
+    private static bool IsTableRule(string line, int index) => index <= 1 && TableRule().IsMatch(line);
+
+    // 遵循 GFM 表格分隔行规范：至少含一个「|」且每栏分隔段均含至少一个「-」，避免把留空数据行「| | | |」误判为分隔线。
+    [GeneratedRegex(@"^\s*(?:\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?|:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?)\s*$")]
     private static partial Regex TableRule();
 
     // 《三命通会》常把几条独立按语连排成一段。这一整段没有可依附的正文，

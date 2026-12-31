@@ -113,6 +113,43 @@ public sealed class TypographyFeaturesTests
         Assert.Contains("E = mc^2", rendered);
     }
 
+    [Theory]
+    [InlineData("The project's cost of US$6 billion is too low. Analysts estimate it would cost about US$100 billion overall.")]
+    [InlineData("The cost of $6 billion is too low for it to be successful. NASA believes it would cost about $100 billion.")]
+    [InlineData("Tickets: Adults $____, Students $____, Children under 12 $5, Children under 5 free")]
+    [InlineData("Tickets: Adults US$____, Students US$____, Children US$5")]
+    [InlineData("Admission costs $5-$10 per person, or HK$50/AU$10 for groups.")]
+    [InlineData("花了 $50 元，总共 $100 元。")]
+    public void MathSyntax_DoesNotTreatCurrencyOrBlankRangesAsInlineMath(string text)
+    {
+        Assert.False(MathSyntax.HasMath(text));
+        Assert.Empty(MathSyntax.FindSpans(text));
+    }
+
+    [Theory]
+    [InlineData(@"a-7=$\frac{1}{a}$7；", @"\frac{1}{a}")]
+    [InlineData(@"北纬 $39^\circ$54'27''", @"39^\circ")]
+    [InlineData(@"（$\frac{3}{4}$2）和 $x$2", @"\frac{3}{4}¦x")]
+    [InlineData(@"规定，$0! = 1$。", "0! = 1")]
+    public void MathSyntax_KeepsFormulasFollowedByDigitsAndFactorials(string text, string expected) =>
+        Assert.Equal(expected, string.Join('¦', MathSyntax.FindSpans(text).Select(s => s.Tex)));
+
+    [Fact]
+    public void MathSyntax_StillMatchesRealInlineMathAfterCurrencyAmounts()
+    {
+        var text = "The fee is US$50 (where $x = 2$ and $y = 50 mol$).";
+        var spans = MathSyntax.FindSpans(text);
+        Assert.Equal(2, spans.Count);
+        Assert.Equal("x = 2", spans[0].Tex);
+        Assert.Equal("y = 50 mol", spans[1].Tex);
+
+        var mixed = "Price is $5-$10 ($a + b = c$), and $\\text{cost} = \\$6 + \\$100$.";
+        var mixedSpans = MathSyntax.FindSpans(mixed);
+        Assert.Equal(2, mixedSpans.Count);
+        Assert.Equal("a + b = c", mixedSpans[0].Tex);
+        Assert.Equal(@"\text{cost} = \$6 + \$100", mixedSpans[1].Tex);
+    }
+
     private sealed record ProbeCustomBlock(string Value, bool SameScriptSeen) : CustomBlock
     {
         public override CustomBlock ConvertScript(Func<string, string> convertText, Func<string, string> convertUi, bool sameScript = false) =>

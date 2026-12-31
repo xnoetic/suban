@@ -101,4 +101,85 @@ public sealed class TextFormatAndProfilesTests
         Assert.Equal(ReadingProfile.ModernProse, modern.EffectiveProfile);
         Assert.Equal(ReadingProfile.Poetry, explicitPoetry.EffectiveProfile);
     }
+
+    [Fact]
+    public void TableWithBlankDataRows_PreservesRowsColumnsAndZeroRuneOffsets()
+    {
+        var md = """
+# 实验记录 卷一
+
+| 编号 | 现象 | 结论 |
+| --- | :---: | ---: |
+| 1 | 产生气泡 | 有气体生成 |
+| | | |
+|  |  |  |
+
+实验结束后整理仪器。
+""";
+        var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
+        var table = Assert.Single(vol.Blocks.OfType<Table>());
+        var after = Assert.Single(vol.Blocks.OfType<Paragraph>());
+
+        Assert.Equal(4, table.Rows.Count);
+        Assert.All(table.Rows, row => Assert.Equal(3, row.Length));
+        Assert.Equal(["", "", ""], table.Rows[2]);
+        Assert.Equal(["", "", ""], table.Rows[3]);
+        Assert.Equal(0, table.At);
+        Assert.Equal(TextFormat.Count(TextFormat.PlainText(table)) + 1, after.At);
+        Assert.Equal("编号|现象|结论\n1|产生气泡|有气体生成\n||\n||", TextFormat.PlainText(table));
+
+        var (issues, checkedVol) = TextFormat.CheckWorkVolume("01", md, "实验记录", notesInline: false);
+        Assert.Empty(issues);
+        Assert.NotNull(checkedVol);
+        Assert.Equal(vol.Plain, checkedVol.Plain);
+    }
+
+    [Fact]
+    public void TableWithoutDelimiterRow_DoesNotMistakeBlankDataRowForRule()
+    {
+        var md = """
+# 实验记录 卷一
+
+| 编号 | 现象 |
+| | |
+""";
+        var (issues, _) = TextFormat.CheckWorkVolume("01", md, "实验记录", notesInline: false);
+        Assert.Contains(issues, i => i.Code == "bad_table" && i.Message.Contains("分隔行"));
+    }
+
+    [Fact]
+    public void SingleColumnTableRule_StillFiltersDelimiterAndPreservesBlankRow()
+    {
+        var md = """
+# 单列表 卷一
+
+| 项目 |
+|---|
+| |
+""";
+        var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
+        var table = Assert.Single(vol.Blocks.OfType<Table>());
+        Assert.Equal(2, table.Rows.Count);
+        Assert.Equal(["项目"], table.Rows[0]);
+        Assert.Equal([""], table.Rows[1]);
+    }
+
+    [Fact]
+    public void DashesFilledInADataRowAreNotADelimiterRow()
+    {
+        var md = """
+# 实验记录 卷一
+
+| 编号 | 现象 |
+| --- | --- |
+| 1 | 无 |
+| - | - |
+""";
+        var table = Assert.Single(TextFormat.ReadVolume("01.md", md, notesInline: false).Blocks.OfType<Table>());
+        Assert.Equal(3, table.Rows.Count);
+        Assert.Equal(["-", "-"], table.Rows[2]);
+
+        var (issues, _) = TextFormat.CheckWorkVolume("01", md, "实验记录", notesInline: false);
+        Assert.Empty(issues);
+    }
 }
