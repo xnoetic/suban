@@ -144,6 +144,8 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
     [InlineData("•2个苹果分给4个人。", "b-item", "•")]
     [InlineData("◎..早睡早起身体好。", "b-item", "◎")]
     [InlineData("●______ after lunch", "b-item", "●")]
+    [InlineData("热者寒之，寒者热之：这是正治。", "entry", "热者寒之，寒者热之：")]
+    [InlineData("夜深人静，窗外忽然：下起雨来。", "plain", "")]
     [InlineData("•103", "plain", "")]
     [InlineData("••145", "plain", "")]
     [InlineData("▸23", "plain", "")]
