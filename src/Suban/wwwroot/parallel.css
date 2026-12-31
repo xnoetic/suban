@@ -345,11 +345,13 @@ html:not([data-reader-chrome]) .par-head {
 }
 
 /* 双语篇题（挂于 .page-head h1 下方） */
-.par-head-title {
+.page-head .par-head-title {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0.25rem;
-  margin: 0.65rem 0 0;
+  margin: 0.55rem 0 0.75rem;
+  text-align: start;
   color: var(--ink-2);
   color: color-mix(in oklch, var(--ink) 78%, var(--paper));
 }
@@ -422,6 +424,10 @@ html:not([data-reader-chrome]) .par-head {
 }
 .par-table-block > table.par-bi-table {
   margin-bottom: 0;
+}
+.text.modern table.par-bi-table td,
+.par-bi-table td {
+  vertical-align: top;
 }
 .par-bi-table .par-cell-tr {
   display: block;
