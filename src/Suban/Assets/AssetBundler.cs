@@ -131,7 +131,7 @@ public sealed partial class AssetBundler
             "read.js", "reader-chrome.js", "reader-prefs.js",
             "annotations.js", "enrichment.js", "math-render.js",
             .. options.ReaderBeforeMarksJs,
-            "marks.js", "sidenotes.js", "parallel.js", "inserts.js",
+            "marks.js", "sidenotes.js", "parallel.js", "inserts.js", "case.js",
             .. options.ExtraReaderJs,
             "pager.js",
         ];
@@ -421,13 +421,21 @@ public sealed partial class AssetBundler
             || h == ".text .inote-raw");
 
         AppendBlocks("figures.css", h =>
-            h == ".case"
+            h.StartsWith(".wx-", StringComparison.Ordinal)
+            || h == ".case"
             || h.StartsWith(".case ", StringComparison.Ordinal)
+            || h.StartsWith(".case.", StringComparison.Ordinal)
+            || h.StartsWith(".case-", StringComparison.Ordinal)
             || h == ".pillars"
             || h.StartsWith(".pillar", StringComparison.Ordinal)
             || h == ".when"
+            || h.StartsWith(".canggan", StringComparison.Ordinal)
+            || h.StartsWith(".nayin", StringComparison.Ordinal)
+            || h.StartsWith(".tie-", StringComparison.Ordinal)
             || h == ".luck"
             || h.StartsWith(".luck ", StringComparison.Ordinal)
+            || h.StartsWith(".luck-", StringComparison.Ordinal)
+            || h.StartsWith("@container (max-width: 30rem)", StringComparison.Ordinal)
             || h.StartsWith("@media (max-width: 480px)", StringComparison.Ordinal));
 
         AppendBlocks("poetry.css", _ => true);

@@ -169,6 +169,11 @@ public static class Annotations
         if (label.StartsWith("丁", StringComparison.Ordinal)) return "ding";
         if (label.StartsWith("楊", StringComparison.Ordinal) || label.StartsWith("杨", StringComparison.Ordinal)) return "yang";
         if (label.StartsWith("虞", StringComparison.Ordinal)) return "yu";
+        if (label.StartsWith("王廷光", StringComparison.Ordinal)) return "wangtingguang";
+        if (label.StartsWith("李仝", StringComparison.Ordinal)) return "litong";
+        if (label.StartsWith("釋曇瑩", StringComparison.Ordinal) || label.StartsWith("释昙莹", StringComparison.Ordinal)
+            || label.StartsWith("曇瑩", StringComparison.Ordinal) || label.StartsWith("昙莹", StringComparison.Ordinal))
+            return "tanying";
         var head = label.TrimEnd('：', '；', ':', ';', '，', '曰', '日');
         return head.Length > 0 ? $"author_{head}" : "other";
     }
@@ -182,6 +187,9 @@ public static class Annotations
             "ding" => "丁曰",
             "yang" => "杨曰",
             "yu" => "虞曰",
+            "wangtingguang" => "王廷光曰",
+            "litong" => "李仝曰",
+            "tanying" => "释昙莹曰",
             "renshi" => "任氏曰",
             "aside" => "原书按语",
             "inline_note" => "原书注",
@@ -194,15 +202,15 @@ public static class Annotations
     public static string ToneOf(string key, int fallbackOrder = 0) => key switch
     {
         "yuanzhu" or "gloss" or "zhu" => "zhu",
-        "lu" or "xref" or "dai" => "dai",
-        "ding" or "variant" or "qing" => "qing",
+        "lu" or "wangtingguang" or "xref" or "dai" => "dai",
+        "ding" or "litong" or "variant" or "qing" => "qing",
         "yang" or "aside" or "inline_note" or "inote" or "zhe" => "zhe",
-        "yu" or "renshi" or "zi" => "zi",
+        "yu" or "tanying" or "renshi" or "zi" => "zi",
         _ => FallbackTones[Math.Abs(fallbackOrder) % FallbackTones.Length],
     };
 
     public static bool HasFixedTone(string key) =>
-        key is "yuanzhu" or "lu" or "ding" or "yang" or "yu" or "renshi" or "aside" or "inline_note";
+        key is "yuanzhu" or "lu" or "ding" or "yang" or "yu" or "wangtingguang" or "litong" or "tanying" or "renshi" or "aside" or "inline_note";
 }
 
 /// <summary>

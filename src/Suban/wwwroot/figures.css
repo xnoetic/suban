@@ -43,33 +43,352 @@
 .fig .dots:focus-visible > circle:first-of-type { stroke-width: 2; }
 .fig .status { text-align: center; min-height: 3.2em; margin-top: 0.75rem; text-wrap: balance; }
 
-/* 命例 */
-.case { border-block: 3px double var(--band-line); padding: 1rem 0; font-family: var(--sans); font-size: 1rem; line-height: 1.5; }
-.pillars { display: flex; justify-content: center; }
-.pillar { flex: 0 1 5.5rem; display: grid; justify-items: stretch; border-inline-start: 1px solid var(--grid-line); }
-.pillar:first-child { border: 0; }
-.when { color: var(--ink-2); font-size: 0.875rem; text-align: center; }
-.pillar button {
-  display: grid; justify-items: center; gap: 0.125rem; margin: 0.25rem; padding: 0.375rem 0 0.25rem; border: 0; border-radius: 6px; background: none; cursor: pointer;
-  font: 600 2rem/1.2 var(--serif);
+/* 五行本色 */
+.wx-0 { color: var(--wx-0); }
+.wx-1 { color: var(--wx-1); }
+.wx-2 { color: var(--wx-2); }
+.wx-3 { color: var(--wx-3); }
+.wx-4 { color: var(--wx-4); }
+
+/* 命例：案上四柱命笺，原局定盘，岁运同排并列，详盘与素盘随时切换 */
+.case {
+  container-type: inline-size;
+  border-block: 1px solid var(--band-line);
+  border-top-width: 1.5px;
+  padding: 0.875rem 0 1.125rem;
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: start;
 }
-.pillar button:disabled, .luck button:disabled { opacity: 1; }
-.pillar i { font: normal 400 0.875rem/1.3 var(--sans); min-height: 1.3em; color: var(--ink-2); white-space: nowrap; }
+
+.case-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-height: 2rem;
+  margin-bottom: 0.625rem;
+}
+.case-bar:not(:has(button:not([hidden]))) { display: none; }
+.case-pure-btn {
+  min-height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 0.8125rem/1.4 var(--sans);
+  cursor: pointer;
+  transition: color 140ms var(--move), border-color 140ms var(--move), background-color 140ms var(--move);
+}
+@media (hover: hover) {
+  .case-pure-btn:hover { color: var(--ink); border-color: var(--control-line); background: var(--hover); }
+}
+.case-pure-btn[aria-pressed="true"] {
+  border-color: var(--accent-text);
+  background: var(--mark-bg);
+  color: var(--accent-text);
+}
+
+.pillars {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.875rem;
+}
+.case-natal {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--band-line);
+  border-radius: 4px;
+  background: var(--paper);
+  flex: 0 1 26.5rem;
+  min-width: 0;
+}
+.pillar {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0.5rem 0.25rem 0.5625rem;
+  border-inline-start: 1px solid var(--paper-edge);
+  transition: background-color 180ms var(--move);
+}
+.case-natal .pillar:first-child { border-inline-start: 0; }
+.pillar.is-day {
+  background: var(--ground);
+  background: color-mix(in oklch, var(--ground) 56%, var(--paper));
+}
+.pillar.added {
+  flex: 0 1 6.625rem;
+  min-width: 4.5rem;
+  border: 1px dashed var(--control-line);
+  border-radius: 4px;
+  background: var(--paper);
+}
+
+.when {
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-align: center;
+  margin-bottom: 0.25rem;
+}
+.pillar.is-day .when { color: var(--accent-text); font-weight: 600; }
+.pillar.added .when { color: var(--accent-text); font-weight: 600; }
+
+.pillar button {
+  display: grid;
+  justify-items: center;
+  gap: 0.0625rem;
+  margin: 0.125rem 0.1875rem;
+  padding: 0.375rem 0.125rem 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  transition: background-color 160ms var(--move), border-color 160ms var(--move), opacity 200ms var(--move), color 160ms var(--move);
+}
+.pillar .glyph {
+  font: 600 2.0625rem/1.15 var(--serif);
+  transition: color 160ms var(--move);
+}
+.pillar button:disabled, .luck button:disabled, .tie-chip:disabled { opacity: 1; }
+.pillar i {
+  font: normal 400 0.78125rem/1.3 var(--sans);
+  min-height: 1.3em;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: opacity 200ms var(--move), color 160ms var(--move);
+}
+
 /* 指针停在选中的字上时，底色和字色仍成对保留。 */
 @media (hover: hover) {
   :is(.pillar, .luck) button:enabled:not([aria-pressed="true"]):hover { background: var(--hover); }
 }
 :is(.pillar, .luck) button:enabled:not([aria-pressed="true"]):active { background: var(--hover); }
-.pillar button.tied i { color: var(--accent-text); }
-.pillar button[aria-pressed="true"], .luck button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+.pillar button.tied {
+  border-color: var(--control-line);
+  border-color: color-mix(in oklch, var(--ink-qing) 42%, transparent);
+}
+.pillar button.tied i { color: var(--ink-qing); font-weight: 500; }
+.pillar button.tied-clash {
+  border-color: var(--accent-text);
+  border-color: color-mix(in oklch, var(--accent-text) 42%, transparent);
+}
+.pillar button.tied-clash i { color: var(--accent-text); font-weight: 500; }
+
+.pillar button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.pillar button[aria-pressed="true"] .glyph,
 .pillar button[aria-pressed="true"] i { color: inherit; }
-.luck { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.25rem; margin-top: 0.75rem; }
-.luck .when { margin-right: 0.25rem; }
-.luck button { min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.375rem; border: 0; border-radius: 6px; background: none; cursor: pointer; font: 1.125rem/1 var(--serif); }
-.case .status { max-width: 32rem; min-height: 4.5em; margin: 0.75rem auto 0; text-align: center; text-wrap: balance; }
+
+/* 聚焦某组刑冲合会或某字关联时，无关字柔和退淡 */
+.case.is-lit .pillar button:not(.is-hit) { opacity: 0.3; }
+.case.is-lit .pillar button.is-hit:not([aria-pressed="true"]) {
+  border-color: var(--accent-text);
+  background: var(--mark-bg);
+}
+
+/* 地支藏干（人元）微行 */
+.canggan {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.125rem 0.3125rem;
+  margin-top: 0.3125rem;
+  padding: 0.3125rem 0.125rem 0;
+  border-top: 1px solid var(--paper-edge);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  transition: opacity 180ms var(--move);
+}
+.canggan .cg {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.0625rem;
+  white-space: nowrap;
+}
+.canggan b { font-weight: 500; font-family: var(--serif); }
+.canggan em { font-style: normal; font-size: 0.85em; color: var(--ink-2); }
+
+/* 纳音微注：全盘各柱底线齐平 */
+.nayin {
+  margin-top: auto;
+  padding-top: 0.25rem;
+  font: 0.75rem/1.3 var(--sans);
+  color: var(--ink-2);
+  text-align: center;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  transition: opacity 180ms var(--move);
+}
+
+/* 素盘模式：收起十神、藏干、纳音与关系签，只留八字原字 */
+.case.is-pure .pillar i,
+.case.is-pure .canggan,
+.case.is-pure .nayin,
+.case.is-pure .case-ties,
+.case.is-pure .luck-god {
+  display: none;
+}
+
+/* 刑冲合会关系带 */
+.case-ties {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.375rem;
+  margin-top: 0.875rem;
+}
+.tie-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.875rem;
+  padding: 0 0.5625rem;
+  border: 1px solid var(--grid-line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 0.8125rem/1.35 var(--sans);
+  cursor: pointer;
+  transition: color 140ms var(--move), border-color 140ms var(--move), background-color 140ms var(--move);
+}
+.tie-chip.tie-join {
+  border-color: var(--ink-qing);
+  border-color: color-mix(in oklch, var(--ink-qing) 40%, var(--paper-edge));
+  color: var(--ink-qing);
+}
+.tie-chip.tie-clash,
+.tie-chip.tie-punish,
+.tie-chip.tie-harm {
+  border-color: var(--accent-text);
+  border-color: color-mix(in oklch, var(--accent-text) 38%, var(--paper-edge));
+  color: var(--accent-text);
+}
+@media (hover: hover) {
+  .tie-chip:enabled:not([aria-pressed="true"]):hover { background: var(--hover); }
+}
+.tie-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tie-luck-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: var(--mark-bg);
+  color: var(--accent-text);
+  font-size: 0.6875rem;
+  line-height: 1;
+}
+.tie-chip[aria-pressed="true"] .tie-luck-mark {
+  background: var(--paper);
+  color: var(--accent);
+}
+
+/* 大运条 */
+.luck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.875rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--paper-edge);
+}
+.luck .when { margin: 0; }
+.luck-track {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+.luck button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.0625rem;
+  min-width: 3rem;
+  min-height: 3rem;
+  padding: 0.25rem 0.4375rem;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  transition: background-color 140ms var(--move), border-color 140ms var(--move), color 140ms var(--move);
+}
+.luck-gz {
+  display: inline-flex;
+  font: 600 1.0625rem/1.15 var(--serif);
+  letter-spacing: 0.02em;
+}
+.luck-god {
+  font: 400 0.6875rem/1.2 var(--sans);
+  color: var(--ink-2);
+  letter-spacing: 0.04em;
+}
+.luck button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.luck button[aria-pressed="true"] .luck-gz span,
+.luck button[aria-pressed="true"] .luck-god { color: inherit; }
+
+.case .status {
+  max-width: 34rem;
+  min-height: 3em;
+  margin: 0.75rem auto 0;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* 容器响应式收缩：适配窄屏手机、夹片侧抽屉与加运五柱同排 */
+@container (max-width: 30rem) {
+  .pillars { gap: 0.375rem; }
+  .pillar { padding: 0.375rem 0.125rem 0.4375rem; }
+  .pillar button { margin: 0.0625rem; padding: 0.25rem 0.0625rem 0.1875rem; }
+  .pillar .glyph { font-size: 1.75rem; }
+  .pillar i { font-size: 0.72rem; }
+  .canggan { gap: 0.0625rem 0.1875rem; font-size: 0.6875rem; }
+  .nayin { font-size: 0.6875rem; }
+  .pillar.added { min-width: 3.625rem; }
+  .case.has-luck-col .pillar .glyph { font-size: 1.5rem; }
+  .case.has-luck-col .pillar i { font-size: 0.6875rem; }
+  .case.has-luck-col .nayin { font-size: 0.625rem; letter-spacing: 0; }
+}
 
 @media (max-width: 480px) {
-  .luck .when { flex-basis: 100%; margin: 0; }
-  .pillar i { font-size: 0.75rem; }
-  .pillar button { margin-inline: 0.125rem; font-size: 1.75rem; }
+  .luck-track {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 0.125rem;
+    -webkit-overflow-scrolling: touch;
+  }
+  .luck-track::-webkit-scrollbar { display: none; }
+  .luck button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0.1875rem 0.3125rem; }
+  .pillar i { font-size: 0.72rem; }
+  .pillar .glyph { font-size: 1.6875rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pillar, .pillar button, .pillar .glyph, .pillar i, .canggan, .nayin, .tie-chip, .luck button, .case-pure-btn { transition: none; }
 }

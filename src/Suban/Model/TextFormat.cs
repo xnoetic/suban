@@ -142,7 +142,9 @@ public static partial class TextFormat
         Verse v => v.Text,
         Note n => n.Label + n.Text,
         Paragraph p => p.Text,
-        Case c => string.Join('　', c.Pillars) + "\n" + string.Join('　', c.Luck),
+        Case c => c.Luck.Count == 0
+            ? string.Join('　', c.Pillars)
+            : string.Join('　', c.Pillars) + "\n" + string.Join('　', c.Luck),
         Table t => string.Join('\n', t.Rows.Select(r => string.Join('|', r))),
         Stanza st => (st.Label is { Length: > 0 } lbl ? lbl + "\n" : "") + string.Join('\n', st.Lines),
         DramaCue dc => dc.Text,
@@ -165,6 +167,8 @@ public static partial class TextFormat
             var lines = chunk.Split('\n');
             return new Case(lines[0].Split('　'), lines[1].Split('　'));
         }
+        if (TryParseFourPillarCase(chunk, out var fourOnly))
+            return fourOnly;
         if (chunk.StartsWith('|'))
             return new Table([.. chunk.Split('\n').Where((l, i) => !IsTableRule(l, i)).Select(SplitTableCells)]);
         var note = NoteLabel().Match(chunk);
@@ -342,8 +346,8 @@ public static partial class TextFormat
                 continue;
             }
 
-            // 命例检查：正常命例通过 CaseText；长得像命例但没排成则报错
-            if (CaseText().IsMatch(c.Text))
+            // 命例检查：正常命例通过 CaseText 或四柱单行；长得像命例但没排成则报错
+            if (CaseText().IsMatch(c.Text) || TryParseFourPillarCase(c.Text, out _))
                 continue;
             if (LooksLikeBadCase(c.Text))
             {
@@ -489,6 +493,29 @@ public static partial class TextFormat
         return p1.All(IsGanZhi) && p2.All(IsGanZhi);
     }
 
+    private static bool TryParseFourPillarCase(string chunk, out Case result)
+    {
+        result = null!;
+        if (!CaseFourOnlyText().IsMatch(chunk)) return false;
+        var parts = chunk.Split('　');
+        Span<int> orders = stackalloc int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var s = CaseChart.StemIndex(parts[i][0]);
+            var b = CaseChart.BranchIndex(parts[i][1]);
+            var ord = CaseChart.JiaziOrder(s, b);
+            if (ord < 0) return false;
+            orders[i] = ord;
+        }
+        // 排除顺次连数的六十甲子序列表（如「甲子　乙丑　丙寅　丁卯」）
+        if (orders[1] == (orders[0] + 1) % 60
+            && orders[2] == (orders[1] + 1) % 60
+            && orders[3] == (orders[2] + 1) % 60)
+            return false;
+        result = new Case(parts, []);
+        return true;
+    }
+
     private static bool IsGanZhi(string s) =>
         s.Length == 2
         && "甲乙丙丁戊己庚辛壬癸".Contains(s[0])
@@ -500,11 +527,14 @@ public static partial class TextFormat
     [GeneratedRegex(@"^# (\S+) (.+)$")]
     private static partial Regex WorkVolumeHeader();
 
-    [GeneratedRegex(@"^(?:(?:原注|任氏[曰日]|(?:[呂吕丁楊杨虞]|丁楊)曰)[：；:;，]|虞：)")]
+    [GeneratedRegex(@"^(?:(?:原注|任氏[曰日]|(?:[呂吕丁楊杨虞]|丁楊)曰)[：；:;，]|虞：|(?:王廷光|李仝|[釋释]?[曇昙][瑩莹])曰[：；:;，]?)")]
     private static partial Regex NoteLabel();
 
     [GeneratedRegex(@"^(..　){3}..\n(..　)+..$")]
     private static partial Regex CaseText();
+
+    [GeneratedRegex(@"^(?:[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]　){3}[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]$")]
+    private static partial Regex CaseFourOnlyText();
 
     private static string[] SplitTableCells(string line)
     {

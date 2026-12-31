@@ -163,7 +163,9 @@ if (text && page && metaEl) {
       btn.className = 'insert-pin-btn';
       btn.textContent = '钉作夹片';
       btn.addEventListener('click', () => openInsert('case', idx, btn));
-      caseEl.prepend(btn);
+      const bar = caseEl.querySelector('.case-bar');
+      if (bar) bar.append(btn);
+      else caseEl.prepend(btn);
     });
 
     const triggers = [...page.querySelectorAll('.insert-quick-btn, .insert-pin-btn')];
@@ -304,10 +306,13 @@ if (text && page && metaEl) {
 
       frontEl.replaceChildren();
       const clone = src.cloneNode(true);
+      delete clone.dataset.caseBound;
       clone.querySelector('.insert-pin-btn')?.remove();
       clone.classList.add('insert-case');
-      clone.querySelector('.added').hidden = true;
-      clone.querySelectorAll('.luck button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      clone.classList.remove('is-lit', 'is-pure', 'has-luck-col');
+      const added = clone.querySelector('.added');
+      if (added) added.hidden = true;
+      clone.querySelectorAll('.luck button, .tie-chip, .case-pure-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
       frontEl.append(clone);
       clone.dispatchEvent(new Event('dengxia:mount', { bubbles: true }));
 

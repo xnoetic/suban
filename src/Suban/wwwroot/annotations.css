@@ -48,6 +48,11 @@ html[data-palette="mono"] {
   --tint-qing: var(--mark-bg);
   --tint-zhe: var(--mark-bg);
   --tint-zi: var(--mark-bg);
+  --wx-0: var(--glyph);
+  --wx-1: var(--glyph);
+  --wx-2: var(--glyph);
+  --wx-3: var(--glyph);
+  --wx-4: var(--glyph);
 }
 
 /* 可选宣纸极淡纤维微纹（纯内联 SVG 噪点，pointer-events: none，不降对比度） */
@@ -1093,7 +1098,7 @@ html[data-pure] .page :is(.insert-tab, .insert-quick-btn)[data-kind="xref"],
 }
 .text .fig, .text .case { position: relative; }
 html[data-reader-prefs] .text .fig .canvas { aspect-ratio: 1; }
-html[data-reader-boot] .text :is(.fig, .case):not(:has(> .insert-pin-btn))::before {
+html[data-reader-boot] .text .fig:not(:has(> .insert-pin-btn))::before {
   content: "";
   display: block;
   height: 2.25rem;
@@ -1112,6 +1117,7 @@ html[data-reader-boot] .text :is(.fig, .case):not(:has(> .insert-pin-btn))::befo
   cursor: pointer;
   transition: color 140ms var(--move), border-color 140ms var(--move), background-color 140ms var(--move);
 }
+.case-bar .insert-pin-btn { margin: 0; min-height: 2rem; }
 @media (hover: hover) {
   .insert-pin-btn:hover { color: var(--ink); border-color: var(--control-line); background: var(--hover); }
 }
@@ -1163,8 +1169,11 @@ html[data-reader-boot] .text :is(.fig, .case):not(:has(> .insert-pin-btn))::befo
 }
 @container (max-width: 25rem) {
   .insert-case .pillar { min-width: 0; }
-  .insert-case .pillar button { min-width: 0; margin-inline: 0.125rem; font-size: 1.625rem; }
-  .insert-case .pillar i { white-space: normal; font-size: 0.75rem; }
+  .insert-case .pillar button { min-width: 0; padding-inline: 0.0625rem; }
+  .insert-case .pillar .glyph { font-size: 1.625rem; }
+  .insert-case .pillar i { white-space: normal; font-size: 0.72rem; }
+  .insert-case .canggan { gap: 0.125rem 0.25rem; font-size: 0.6875rem; }
+  .insert-case .nayin { font-size: 0.6875rem; }
 }
 
 /* 3D 翻面舞台 */

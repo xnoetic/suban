@@ -1,0 +1,139 @@
+using Suban;
+using Xunit;
+
+namespace Suban.Tests;
+
+public sealed class CaseChartTests
+{
+    [Fact]
+    public void TenGods_MatchAll100StemPairs()
+    {
+        // 甲日主对十天干依次为：比肩、劫财、食神、伤官、偏财、正财、七杀、正官、偏印、正印
+        for (var o = 0; o < 10; o++)
+            Assert.Equal(o, CaseChart.TenGodIndex(0, o));
+
+        // 乙日主（阴木）对甲（阳木）为劫财(1)，对庚（阳金）为正官(7)，对辛（阴金）为七杀(6)
+        Assert.Equal(1, CaseChart.TenGodIndex(1, 0));
+        Assert.Equal(0, CaseChart.TenGodIndex(1, 1));
+        Assert.Equal(7, CaseChart.TenGodIndex(1, 6));
+        Assert.Equal(6, CaseChart.TenGodIndex(1, 7));
+
+        // 庚日主（阳金）对丙（阳火）为七杀(6)，对丁（阴火）为正官(7)，对戊（阳土）为偏印(8)
+        Assert.Equal(6, CaseChart.TenGodIndex(6, 2));
+        Assert.Equal(7, CaseChart.TenGodIndex(6, 3));
+        Assert.Equal(8, CaseChart.TenGodIndex(6, 4));
+    }
+
+    [Fact]
+    public void Nayin_MatchesSixtyJiaziCycle()
+    {
+        Assert.Equal("海中金", CaseChart.NayinOf(0, 0)); // 甲子
+        Assert.Equal("海中金", CaseChart.NayinOf(1, 1)); // 乙丑
+        Assert.Equal("松柏木", CaseChart.NayinOf(7, 3)); // 辛卯
+        Assert.Equal("山下火", CaseChart.NayinOf(3, 9)); // 丁酉
+        Assert.Equal("路旁土", CaseChart.NayinOf(6, 6)); // 庚午
+        Assert.Equal("涧下水", CaseChart.NayinOf(2, 0)); // 丙子
+        Assert.Equal("大海水", CaseChart.NayinOf(9, 11)); // 癸亥
+        Assert.Equal("", CaseChart.NayinOf(0, 1)); // 甲丑阴阳不配
+    }
+
+    [Fact]
+    public void Analyze_ComputesHiddenStemsAndTiesAccurately()
+    {
+        var c = new Case(["辛卯", "丁酉", "庚午", "丙子"], ["丙申", "乙未"]);
+        var a = CaseChart.Analyze(c);
+        Assert.True(a.IsValid);
+        Assert.Equal(4, a.Pillars.Count);
+        Assert.Equal("日主", a.Pillars[2].StemGod);
+        Assert.Equal("劫财", a.Pillars[0].StemGod);
+        Assert.Equal("正官", a.Pillars[1].StemGod);
+        Assert.Equal("七杀", a.Pillars[3].StemGod);
+        Assert.Equal("松柏木", a.Pillars[0].Nayin);
+        Assert.Equal("路旁土", a.Pillars[2].Nayin);
+
+        // 丙辛合水、卯酉冲、子午冲
+        Assert.Contains(a.Ties, t => t.Label == "丙辛合水" && t.Kind == "join");
+        Assert.Contains(a.Ties, t => t.Label == "卯酉冲" && t.Kind == "clash");
+        Assert.Contains(a.Ties, t => t.Label == "子午冲" && t.Kind == "clash");
+
+        // 午藏丁己
+        Assert.Equal(['丁', '己'], a.Pillars[2].Hidden.Select(h => h.Stem).ToArray());
+
+        // 大运十神简标
+        Assert.Equal(2, a.Luck.Count);
+        Assert.Equal("杀", a.Luck[0].StemGodShort);
+        Assert.Equal("比", a.Luck[0].BranchGodShort);
+    }
+
+    [Fact]
+    public void Analyze_MergesThreePunishmentsAndThreeMeetings()
+    {
+        var punish = CaseChart.Analyze(new Case(["甲寅", "丙巳", "戊申", "庚申"], []));
+        Assert.Contains(punish.Ties, t => t.Label == "寅巳申三刑" && t.Kind == "punish");
+        Assert.DoesNotContain(punish.Ties, t => t.Label == "寅巳刑");
+
+        var season = CaseChart.Analyze(new Case(["甲寅", "丁卯", "戊辰", "癸亥"], []));
+        Assert.Contains(season.Ties, t => t.Label == "寅卯辰会木" && t.Kind == "join");
+
+        var trine = CaseChart.Analyze(new Case(["壬申", "壬子", "戊辰", "甲寅"], []));
+        Assert.Contains(trine.Ties, t => t.Label == "申子辰合水" && t.Kind == "join");
+    }
+
+    [Fact]
+    public void Analyze_HandlesMalformedBaseTextGracefully()
+    {
+        var bad = CaseChart.Analyze(new Case(["甲子", "丙某", "戊辰", "庚申"], ["丁卯"]));
+        Assert.False(bad.IsValid);
+        Assert.Equal("丙某", bad.MalformedPair);
+        Assert.Contains("不成干支", bad.DefaultStatus);
+    }
+
+    [Fact]
+    public void TextFormat_ParsesFourPillarOnlyCaseWithZeroRuneDrift()
+    {
+        const string md = "# 命例测试 卷一\n\n庚申　庚辰　戊辰　戊午\n\n此造清气在庚金。\n";
+        var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
+        var c = Assert.IsType<Case>(vol.Blocks[0]);
+        Assert.Equal(["庚申", "庚辰", "戊辰", "戊午"], c.Pillars);
+        Assert.Empty(c.Luck);
+        Assert.Equal("庚申　庚辰　戊辰　戊午", TextFormat.PlainText(c));
+        Assert.Equal(0, c.At);
+        Assert.Equal(TextFormat.Count("庚申　庚辰　戊辰　戊午") + 1, vol.Blocks[1].At);
+
+        // 顺次连数六十甲子不当作命例
+        const string seq = "# 序列表 卷一\n\n甲子　乙丑　丙寅　丁卯\n";
+        var volSeq = TextFormat.ReadVolume("01.md", seq, notesInline: false);
+        Assert.IsType<Paragraph>(volSeq.Blocks[0]);
+    }
+
+    [Fact]
+    public void TextFormat_RecognizesLuoluziThreeCommentatorsWithZeroRuneDrift()
+    {
+        const string md = """
+# 珞琭子赋注 卷上
+
+> 元一氣兮先天
+
+王廷光曰太虚寥廓一氣往來
+
+李仝曰一氣未分混沌之始
+
+曇瑩曰此言先天造化之源
+""";
+        var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
+        Assert.Equal(4, vol.Blocks.Count);
+        var n1 = Assert.IsType<Note>(vol.Blocks[1]);
+        var n2 = Assert.IsType<Note>(vol.Blocks[2]);
+        var n3 = Assert.IsType<Note>(vol.Blocks[3]);
+
+        Assert.Equal("wangtingguang", n1.AuthorKey);
+        Assert.Equal("litong", n2.AuthorKey);
+        Assert.Equal("tanying", n3.AuthorKey);
+        Assert.Equal("王廷光曰太虚寥廓一氣往來", TextFormat.PlainText(n1));
+        Assert.Equal("李仝曰一氣未分混沌之始", TextFormat.PlainText(n2));
+        Assert.Equal("曇瑩曰此言先天造化之源", TextFormat.PlainText(n3));
+        Assert.Equal("dai", Annotations.ToneOf(n1.AuthorKey));
+        Assert.Equal("qing", Annotations.ToneOf(n2.AuthorKey));
+        Assert.Equal("zi", Annotations.ToneOf(n3.AuthorKey));
+    }
+}

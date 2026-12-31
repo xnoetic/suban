@@ -43,6 +43,15 @@ public sealed class DemoLibrary
 原注：此明物化之理，梦觉两忘。
 
 不知周之梦为胡蝶与，胡蝶之梦为周与？周与胡蝶，则必有分矣。此之谓物化。
+
+## 四柱命例示意
+
+> 干支配合，五行生克。
+
+原注：以下为虚构教学命例，演示素版四柱排盘与大运交互。
+
+甲子　丙寅　戊辰　庚申
+丁卯　戊辰　己巳　庚午　辛未　壬申
 """;
         var vol = TextFormat.ReadVolume("02.md", md, notesInline: false);
         var blocks = vol.Blocks.ToList();

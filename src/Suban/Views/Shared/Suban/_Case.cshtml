@@ -1,34 +1,82 @@
 @model Case
 @{
-    string[] when = ["年", "月", "日", "时"];
     var reader = ViewData["ReaderView"] as ReaderView;
     var variantIds = reader is not null && Model.At >= 0 ? reader.CaseVariantsFor(Model.At) : [];
+    var chart = CaseChart.Analyze(Model);
+    var caseLink = (ViewData["ReaderHost"] as ReaderHostOptions)?.CaseLink?.Invoke(Model);
 }
-<figure class="case" aria-label="命例 @string.Join(' ', Model.Pillars)" lang="zh-Hans" data-case-at="@(Model.At >= 0 ? Model.At : null)" data-variants="@(variantIds.Count > 0 ? string.Join(',', variantIds) : null)">
+<figure class="case@(chart.IsValid ? "" : " is-invalid")" aria-label="命例 @string.Join(' ', Model.Pillars)" lang="zh-Hans" data-case-at="@(Model.At >= 0 ? Model.At : null)" data-variants="@(variantIds.Count > 0 ? string.Join(',', variantIds) : null)">
+    @if (chart.IsValid)
+    {
+        <div class="case-bar">
+            <button type="button" class="case-pure-btn" hidden aria-pressed="false" title="收起十神、藏干与纳音，只看八字原字">素盘</button>
+        </div>
+    }
     <div class="pillars">
-        @for (var i = 0; i < 4; i++)
-        {
-            <div class="pillar">
-                <span class="when">@when[i]</span>
-                <button type="button" disabled data-kind="stem">@Model.Pillars[i][0]<i></i></button>
-                <button type="button" disabled data-kind="branch">@Model.Pillars[i][1]<i></i></button>
-            </div>
-        }
+        <div class="case-natal">
+            @for (var i = 0; i < chart.Pillars.Count; i++)
+            {
+                var p = chart.Pillars[i];
+                <div class="pillar@(p.IsDay ? " is-day" : null)">
+                    <span class="when">@p.Label</span>
+                    <button type="button" disabled data-kind="stem" aria-pressed="@(chart.IsValid && p.IsDay ? "true" : "false")">
+                        <span class="glyph@(p.StemPhase >= 0 ? $" wx-{p.StemPhase}" : null)">@p.Stem</span>
+                        <i>@p.StemGod</i>
+                    </button>
+                    <button type="button" disabled data-kind="branch" aria-pressed="false">
+                        <span class="glyph@(p.BranchPhase >= 0 ? $" wx-{p.BranchPhase}" : null)">@p.Branch</span>
+                        <i>@p.BranchMainGod</i>
+                    </button>
+                    @if (p.Hidden.Count > 0)
+                    {
+                        <div class="canggan" aria-label="@(p.Branch)藏干">
+                            @foreach (var h in p.Hidden)
+                            {
+                                <span class="cg"><b class="wx-@h.Phase">@h.Stem</b><em>@h.GodShort</em></span>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(p.Nayin))
+                    {
+                        <span class="nayin">@p.Nayin</span>
+                    }
+                </div>
+            }
+        </div>
         <div class="pillar added" hidden>
             <span class="when">运</span>
-            <button type="button" disabled data-kind="stem"></button>
-            <button type="button" disabled data-kind="branch"></button>
+            <button type="button" disabled data-kind="stem" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <button type="button" disabled data-kind="branch" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <div class="canggan" aria-label="大运地支藏干"></div>
+            <span class="nayin"></span>
         </div>
     </div>
-    <div class="luck">
-        <span class="when">大运</span>
-        @foreach (var l in Model.Luck)
+    <div class="case-ties" role="group" aria-label="刑冲合会" hidden="@(chart.Ties.Count == 0)">
+        @foreach (var tie in chart.Ties)
         {
-            <button type="button" disabled aria-pressed="false">@l</button>
+            <button type="button" disabled class="tie-chip tie-@tie.Kind" aria-pressed="false">@tie.Label</button>
         }
     </div>
-    <p class="status" aria-live="polite"></p>
-    @if ((ViewData["ReaderHost"] as ReaderHostOptions)?.CaseLink?.Invoke(Model) is { } link)
+    @if (chart.Luck.Count > 0)
+    {
+        <div class="luck" role="group" aria-label="大运">
+            <span class="when">大运</span>
+            <div class="luck-track">
+                @foreach (var l in chart.Luck)
+                {
+                    <button type="button" disabled aria-pressed="false" data-luck="@l.Text">
+                        <span class="luck-gz"><span class="@(l.StemPhase >= 0 ? $"wx-{l.StemPhase}" : null)">@l.Stem</span><span class="@(l.BranchPhase >= 0 ? $"wx-{l.BranchPhase}" : null)">@l.Branch</span></span>
+                        @if (!string.IsNullOrEmpty(l.StemGodShort))
+                        {
+                            <small class="luck-god">@l.StemGodShort@l.BranchGodShort</small>
+                        }
+                    </button>
+                }
+            </div>
+        </div>
+    }
+    <p class="status" aria-live="polite">@chart.DefaultStatus</p>
+    @if (caseLink is { } link)
     {
         <p class="further"><a href="@link.Href">@link.Text</a></p>
     }
