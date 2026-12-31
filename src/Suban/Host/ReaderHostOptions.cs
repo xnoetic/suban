@@ -14,11 +14,10 @@ public interface IBlockExtensionRenderer
     /// <summary>
     /// 声明当前渲染器是否接管指定块。默认接管 <see cref="CustomBlock"/>、<see cref="Figure"/> 及任意非素版内置的扩展 <see cref="Block"/> 子类；
     /// 如需接管内置的 <see cref="Case"/>、<see cref="CommentaryGroup"/> 或 <see cref="Illustration"/>，覆写此方法返回 true 即可。
+    /// 返回 false 的扩展块不输出；正文段落、标题等带字位的内置块始终由素版渲染，不会问到这里。
     /// </summary>
     bool CanRender(Block block, ReaderView? reader) =>
-        block is CustomBlock or Figure
-        || block is not (Heading or Verse or Note or Paragraph or Gloss or CommentaryGroup
-            or Stanza or DramaCue or DramaLine or Illustration or Case or Table or Elision or Divider);
+        block is not (CommentaryGroup or Illustration or Case) && !BlockViewOverrides.IsSubanOnly(block.GetType());
 }
 
 /// <summary>默认空实现：未注册扩展块渲染器时跳过未知的自定义块与宿主图块。</summary>
@@ -41,10 +40,19 @@ public sealed class BlockViewOverrides
 {
     private readonly Dictionary<Type, BlockPartialOverride> _partials = new();
 
+    /// <summary>承载划线字位、栏目带与脚注的内置块，只由素版自己渲染。</summary>
+    internal static bool IsSubanOnly(Type type) =>
+        type == typeof(Heading) || type == typeof(Paragraph) || type == typeof(Verse) || type == typeof(Note)
+        || type == typeof(Gloss) || type == typeof(Stanza) || type == typeof(DramaCue) || type == typeof(DramaLine)
+        || type == typeof(Table) || type == typeof(Elision) || type == typeof(Divider);
+
+    /// <exception cref="ArgumentException"><typeparamref name="TBlock"/> 是只由素版渲染的正文块，覆写不会生效。</exception>
     public BlockViewOverrides Map<TBlock>(string viewName, Func<TBlock, object>? modelSelector = null)
         where TBlock : Block
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(viewName);
+        if (IsSubanOnly(typeof(TBlock)))
+            throw new ArgumentException($"「{typeof(TBlock).Name}」是带字位的正文块，只由素版渲染，不能改用局部视图。");
         _partials[typeof(TBlock)] = new(
             viewName,
             modelSelector is null ? null : block => modelSelector((TBlock)block));

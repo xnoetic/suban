@@ -354,7 +354,7 @@
             {
                 <partial name="@cbView" model="cbModel" />
             }
-            else
+            else if (extensions.CanRender(cb, reader))
             {
                 @extensions.Render(cb, reader)
             }
@@ -403,7 +403,7 @@
             {
                 <partial name="@fView" model="fModel" />
             }
-            else
+            else if (extensions.CanRender(f, reader))
             {
                 @extensions.Render(f, reader)
             }

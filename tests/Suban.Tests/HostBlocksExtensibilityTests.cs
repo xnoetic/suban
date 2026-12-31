@@ -105,6 +105,33 @@ public sealed class HostBlocksExtensibilityTests(WebApplicationFactory<Program> 
     }
 
     [Fact]
+    public void BlockViewOverridesRejectsBlocksOnlySubanRenders()
+    {
+        var overrides = new BlockViewOverrides();
+        Assert.Throws<ArgumentException>(() => overrides.Map<Paragraph>("_P"));
+        Assert.Throws<ArgumentException>(() => overrides.Map<Table>("_T"));
+        overrides.Map<Case>("_C").Map<CommentaryGroup>("_G").Map<Illustration>("_I").Map<Figure>("_F").Map<Block>("_Any");
+    }
+
+    private sealed class DecliningRenderer : IBlockExtensionRenderer
+    {
+        public bool CanRender(Block block, ReaderView? reader) => block is DirectHostBlock;
+        public IHtmlContent Render(Block block, ReaderView? reader) => new HtmlString($"<i data-ext=\"{block.GetType().Name}\"></i>");
+    }
+
+    [Fact]
+    public async Task BlocksTheRendererDeclinesAreNotSentToIt()
+    {
+        using var declining = factory.WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<IBlockExtensionRenderer, DecliningRenderer>())));
+        var html = await RenderBlocksAsync(declining.Services,
+            [new Figure("toc"), new DemoNoteBlock("扩展", "内容"), new DirectHostBlock("图", "ask")]);
+        Assert.Contains("data-ext=\"DirectHostBlock\"", html);
+        Assert.DoesNotContain("data-ext=\"Figure\"", html);
+        Assert.DoesNotContain("data-ext=\"DemoNoteBlock\"", html);
+    }
+
+    [Fact]
     public async Task BlocksPartialRendersHostPartialOverridesAndRendererHooksEndToEnd()
     {
         var blocks = new Block[]
