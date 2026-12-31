@@ -90,7 +90,16 @@ if (text && metaEl) {
       if (i === nodes.length - 1) part = part.replace(/）$/, '');
       if (!part) continue;
       const link = node.parentElement.closest('.text-link');
-      const into = link ? Object.assign(document.createElement('a'), { href: link.href, title: link.title }) : paragraph;
+      let into = paragraph;
+      if (link) {
+        const a = document.createElement('a');
+        a.href = link.getAttribute('href') || link.href;
+        if (link.title) a.title = link.title;
+        if (link.classList.contains('case-ref')) a.className = 'text-link case-ref';
+        if (link.dataset.caseTarget) a.dataset.caseTarget = link.dataset.caseTarget;
+        if (link.dataset.caseIdx !== undefined) a.dataset.caseIdx = link.dataset.caseIdx;
+        into = a;
+      }
       if (node.parentElement.closest('mark[data-id]')) {
         const mark = document.createElement('mark');
         mark.textContent = part;

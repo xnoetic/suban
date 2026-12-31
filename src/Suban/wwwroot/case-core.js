@@ -1,4 +1,4 @@
-// 八字命例纯函数排盘核：十神、五行、地支藏干、纳音与刑冲合会。
+// 八字命例纯函数排盘核：十神、五行、地支藏干、纳音、自动大运/流年与四至六柱刑冲合会。
 // 与 Suban CaseChart.cs 与灯下 Rust core/ 保持逐项一致；
 // 若宿主通过 window.__subanBaziCore 注入了 Rust Wasm 内核，则自动委托底层干支关系计算。
 
@@ -8,8 +8,11 @@ export const PHASES = '木火土金水';
 export const TIES_REL = ['同类', '我生', '我克', '克我', '生我'];
 export const TEN_GODS = ['比肩', '劫财', '食神', '伤官', '偏财', '正财', '七杀', '正官', '偏印', '正印'];
 export const TEN_GOD_SHORT = ['比', '劫', '食', '伤', '才', '财', '杀', '官', '枭', '印'];
-export const PILLAR_NAMES = ['年', '月', '日', '时', '运'];
+export const PILLAR_NAMES = ['年', '月', '日', '时', '运', '岁'];
+export const DEFAULT_LUCK_STEPS = 8;
+export const DEFAULT_ANNUAL_DECADES = 8;
 
+const INVALID_U32 = 0xFFFFFFFF;
 const BRANCH_PHASES = [4, 2, 0, 0, 2, 1, 1, 2, 3, 3, 2, 4];
 const HIDDEN_STEMS = [
   [9], [5, 9, 7], [0, 2, 4], [1], [4, 1, 9], [2, 6, 4],
@@ -81,12 +84,89 @@ export function hiddenStemsOf(branch) {
 
 export function jiaziOrder(stem, branch) {
   if (stem < 0 || stem >= 10 || branch < 0 || branch >= 12 || ((stem ^ branch) & 1) !== 0) return -1;
+  const w = wasmCore();
+  if (w?.jiazi_order) {
+    const ord = w.jiazi_order(stem, branch);
+    return ord === INVALID_U32 ? -1 : ord;
+  }
   return (stem * 6 - branch * 5 + 60) % 60;
 }
 
 export function nayinName(stem, branch) {
   const ord = jiaziOrder(stem, branch);
   return ord >= 0 ? NAYIN_NAMES[Math.floor(ord / 2)] : '';
+}
+
+/** 依子平顺逆法自动推算大运（阳男阴女顺行，阴男阳女逆行）。 */
+export function computeLuck(yearStem, monthStem, monthBranch, dayStem, female, count = DEFAULT_LUCK_STEPS) {
+  if (yearStem < 0 || yearStem >= 10 || dayStem < 0 || dayStem >= 10 || count <= 0) return [];
+  const monthOrd = jiaziOrder(monthStem, monthBranch);
+  if (monthOrd < 0) return [];
+  const w = wasmCore();
+  const forward = ((yearStem & 1) === 0) !== Boolean(female);
+  const out = [];
+  for (let k = 1; k <= count; k++) {
+    let ord;
+    if (w?.luck_step) {
+      ord = w.luck_step(yearStem, monthOrd, female ? 1 : 0, k);
+      if (ord === INVALID_U32) return [];
+    } else {
+      ord = (monthOrd + (forward ? k : -k) + 60 * count) % 60;
+    }
+    const stem = ord % 10;
+    const branch = ord % 12;
+    const text = STEMS[stem] + BRANCHES[branch];
+    const stemGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, stem)];
+    const branchGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, hiddenStemsOf(branch)[0])];
+    out.push({
+      stem,
+      branch,
+      text,
+      stemPhase: stemPhase(stem),
+      branchPhase: branchPhase(branch),
+      stemGodShort,
+      branchGodShort,
+      nayin: nayinName(stem, branch),
+    });
+  }
+  return out;
+}
+
+/** 推算第 decadeIndex（0..7）个十年的流年（1–10岁 .. 71–80岁，自年柱顺排六十甲子）。 */
+export function computeAnnualDecade(yearStem, yearBranch, dayStem, decadeIndex) {
+  if (dayStem < 0 || dayStem >= 10 || decadeIndex < 0) return null;
+  const yearOrd = jiaziOrder(yearStem, yearBranch);
+  if (yearOrd < 0) return null;
+  const w = wasmCore();
+  const startAge = decadeIndex * 10 + 1;
+  const years = [];
+  for (let i = 0; i < 10; i++) {
+    const age = startAge + i;
+    let ord;
+    if (w?.annual_jiazi) {
+      ord = w.annual_jiazi(yearOrd, age - 1);
+      if (ord === INVALID_U32) return null;
+    } else {
+      ord = (yearOrd + age - 1) % 60;
+    }
+    const stem = ord % 10;
+    const branch = ord % 12;
+    const text = STEMS[stem] + BRANCHES[branch];
+    const stemGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, stem)];
+    const branchGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, hiddenStemsOf(branch)[0])];
+    years.push({
+      age,
+      stem,
+      branch,
+      text,
+      stemPhase: stemPhase(stem),
+      branchPhase: branchPhase(branch),
+      stemGodShort,
+      branchGodShort,
+      nayin: nayinName(stem, branch),
+    });
+  }
+  return { label: `${startAge}–${startAge + 9}岁`, years };
 }
 
 export function stemsJoin(a, b) {
@@ -141,7 +221,31 @@ export function relatePair(a, b) {
   return { relation: rel, join, clash, punish, harm };
 }
 
-/** 计算给定若干柱（4 柱原局，或 5 柱含大运）的全部刑冲合会关系。 */
+function pillarRole(pillar, idx) {
+  if (pillar.role) return pillar.role;
+  if (idx < 4) return 'natal';
+  return idx === 4 ? 'luck' : 'annual';
+}
+
+function pillarName(pillar, idx) {
+  if (pillar.name) return pillar.name;
+  return PILLAR_NAMES[idx] || (pillarRole(pillar, idx) === 'annual' ? '岁' : '运');
+}
+
+function transitFlags(pillars, mask) {
+  let fromLuck = false;
+  let fromAnnual = false;
+  for (let p = 0; p < pillars.length; p++) {
+    const bits = (1 << (p * 2)) | (1 << (p * 2 + 1));
+    if ((mask & bits) === 0) continue;
+    const role = pillarRole(pillars[p], p);
+    if (role === 'luck') fromLuck = true;
+    else if (role === 'annual') fromAnnual = true;
+  }
+  return { fromLuck, fromAnnual };
+}
+
+/** 计算给定若干柱（4 柱原局，或 5–6 柱含大运/流年）的全部刑冲合会关系。 */
 export function computeTies(pillars) {
   const stems = pillars.map((p) => p.stem);
   const branches = pillars.map((p) => p.branch);
@@ -149,12 +253,14 @@ export function computeTies(pillars) {
   const found = [];
 
   const merge = (kind, label, mask, detail) => {
+    const flags = transitFlags(pillars, mask);
     const prev = found.find((t) => t.label === label);
     if (prev) {
       prev.mask |= mask;
-      prev.fromLuck = prev.fromLuck || (mask >= 256);
+      prev.fromLuck = prev.fromLuck || flags.fromLuck;
+      prev.fromAnnual = prev.fromAnnual || flags.fromAnnual;
     } else {
-      found.push({ kind, label, mask, detail, fromLuck: mask >= 256 });
+      found.push({ kind, label, mask, detail, fromLuck: flags.fromLuck, fromAnnual: flags.fromAnnual });
     }
   };
 
@@ -248,7 +354,8 @@ export function computeTies(pillars) {
       const lb = found[i].label;
       if (lb.length === 3 && lb[2] === '刑' && three.includes(lb[0]) && three.includes(lb[1])) found.splice(i, 1);
     }
-    found.push({ kind: 'punish', label: `${three}三刑`, mask: unionMask, detail: `${three}三刑俱全。`, fromLuck: unionMask >= 256 });
+    const flags = transitFlags(pillars, unionMask);
+    found.push({ kind: 'punish', label: `${three}三刑`, mask: unionMask, detail: `${three}三刑俱全。`, fromLuck: flags.fromLuck, fromAnnual: flags.fromAnnual });
   }
 
   // 地支六害
@@ -264,7 +371,7 @@ export function computeTies(pillars) {
   return found;
 }
 
-/** 构造焦点字（0..9）的易读说明：五行、十神/藏干、与其他字的合冲刑害。 */
+/** 构造焦点字（0..11）的易读说明：五行、十神/藏干、与其他字的合冲刑害。 */
 export function describeFocus(pillars, focusIdx, ties) {
   const pIdx = Math.floor(focusIdx / 2);
   const isStem = focusIdx % 2 === 0;
@@ -273,7 +380,7 @@ export function describeFocus(pillars, focusIdx, ties) {
   const g = isStem ? { kind: 'stem', i: pillar.stem } : { kind: 'branch', i: pillar.branch };
   const ch = isStem ? STEMS[g.i] : BRANCHES[g.i];
   const phase = PHASES[phaseOf(g)];
-  const place = `${PILLAR_NAMES[pIdx]}${isStem ? '干' : '支'}`;
+  const place = `${pillarName(pillar, pIdx)}${isStem ? '干' : '支'}`;
   const isDayMaster = focusIdx === 4;
 
   const headParts = [`${place}${ch}属${phase}`];
@@ -316,9 +423,16 @@ export function describeTie(pillars, tie) {
     if (!(tie.mask & (1 << i))) continue;
     const pIdx = Math.floor(i / 2);
     const isStem = i % 2 === 0;
-    const ch = isStem ? STEMS[pillars[pIdx].stem] : BRANCHES[pillars[pIdx].branch];
-    spots.push(`${PILLAR_NAMES[pIdx]}${isStem ? '干' : '支'}${ch}`);
+    const p = pillars[pIdx];
+    const ch = isStem ? STEMS[p.stem] : BRANCHES[p.branch];
+    spots.push(`${pillarName(p, pIdx)}${isStem ? '干' : '支'}${ch}`);
   }
-  const luckNote = tie.fromLuck ? '（岁运引动）' : '';
-  return `${tie.label}${luckNote}：${spots.join('与')}。${tie.detail}`;
+  const transitNote = tie.fromLuck && tie.fromAnnual
+    ? '（岁运并动）'
+    : tie.fromAnnual
+      ? '（流年引动）'
+      : tie.fromLuck
+        ? '（岁运引动）'
+        : '';
+  return `${tie.label}${transitNote}：${spots.join('与')}。${tie.detail}`;
 }

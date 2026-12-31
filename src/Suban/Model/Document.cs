@@ -138,7 +138,17 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
             Note n => n with { Label = Text(n.Label), Text = Text(n.Text) },
             Paragraph p => p with { Text = Text(p.Text) },
             Gloss g => g with { Paragraphs = [.. g.Paragraphs.Select(Ours)] },
-            Case c => c with { Pillars = [.. c.Pillars.Select(Text)], Luck = [.. c.Luck.Select(Text)] },
+            Case c => c with
+            {
+                Pillars = [.. c.Pillars.Select(Text)],
+                Luck = [.. c.Luck.Select(Text)],
+                Label = c.Label is null ? null : Text(c.Label),
+                Entries = c.Entries.Count == 0 ? [] : [.. c.Entries.Select(e => e with
+                {
+                    Pillars = [.. e.Pillars.Select(Text)],
+                    Label = e.Label is null ? null : Text(e.Label),
+                })],
+            },
             Table t => t with { Rows = [.. t.Rows.Select(Row)] },
             CommentaryGroup cm => Commentaries.ConvertGroup(cm, lang, scripts),
             Stanza st => st with { Label = st.Label is null ? null : Text(st.Label), Lines = [.. st.Lines.Select(Text)] },
@@ -251,8 +261,28 @@ public sealed record Gloss(IReadOnlyList<string> Paragraphs, string? Source = nu
         }
     }
 }
-/// <summary>命例：四柱和大运，照原书的次序。</summary>
-public sealed record Case(IReadOnlyList<string> Pillars, IReadOnlyList<string> Luck) : Block;
+/// <summary>命例性别标注；原书未写明男女时取 <see cref="Unknown"/>，排盘同时列出男命与女命推算大运。</summary>
+public enum CaseGender
+{
+    Unknown = 0,
+    Male = 1,
+    Female = 2,
+}
+
+/// <summary>多造合排卡中的单造条目。</summary>
+public sealed record CaseEntry(
+    IReadOnlyList<string> Pillars,
+    CaseGender Gender = CaseGender.Unknown,
+    string? Label = null);
+
+/// <summary>命例：四柱和大运，照原书的次序。可附带性别、题签（用于文中派生排盘）及关联多造。</summary>
+public sealed record Case(IReadOnlyList<string> Pillars, IReadOnlyList<string> Luck) : Block
+{
+    public CaseGender Gender { get; init; } = CaseGender.Unknown;
+    public string? Label { get; init; }
+    public string? AnchorId { get; init; }
+    public IReadOnlyList<CaseEntry> Entries { get; init; } = [];
+}
 public sealed record Table(IReadOnlyList<string[]> Rows) : Block;
 public sealed record Elision(int? MissingPage = null) : Block;
 /// <summary>现代教材中显式收束栏目框（如「探究与分享」「相关链接」「史料阅读」）的 Markdown 分隔线（---），不计入原文字数与检索。</summary>

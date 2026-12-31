@@ -435,6 +435,10 @@ public sealed partial class AssetBundler
             || h == ".luck"
             || h.StartsWith(".luck ", StringComparison.Ordinal)
             || h.StartsWith(".luck-", StringComparison.Ordinal)
+            || h == ".annual"
+            || h.StartsWith(".annual ", StringComparison.Ordinal)
+            || h.StartsWith(".annual-", StringComparison.Ordinal)
+            || h.StartsWith("@container (max-width: 34rem)", StringComparison.Ordinal)
             || h.StartsWith("@container (max-width: 30rem)", StringComparison.Ordinal)
             || h.StartsWith("@media (max-width: 480px)", StringComparison.Ordinal));
 

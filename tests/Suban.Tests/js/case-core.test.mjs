@@ -9,6 +9,8 @@ import {
   tenGodIndex,
   hiddenStemsOf,
   nayinName,
+  computeLuck,
+  computeAnnualDecade,
   stemsJoin,
   branchesJoin,
   branchesClash,
@@ -93,4 +95,48 @@ test('焦点字说明文案清晰可读', () => {
   const branchText = describeFocus(natal, 5, ties);
   assert.ok(branchText.includes('日支午属火'));
   assert.ok(branchText.includes('子午冲'));
+});
+
+test('自动大运顺逆与流年十年推算', () => {
+  // 辛未(年干7) 辛卯(月柱7,3) 庚戌(日干6) 壬午
+  const male = computeLuck(7, 7, 3, 6, false);
+  assert.deepEqual(male.map((s) => s.text), ['庚寅', '己丑', '戊子', '丁亥', '丙戌', '乙酉', '甲申', '癸未']);
+  const female = computeLuck(7, 7, 3, 6, true);
+  assert.deepEqual(female.map((s) => s.text), ['壬辰', '癸巳', '甲午', '乙未', '丙申', '丁酉', '戊戌', '己亥']);
+
+  // 流年自年柱辛未起 1 岁，第 61 岁回归辛未
+  const dec0 = computeAnnualDecade(7, 7, 6, 0);
+  assert.equal(dec0.label, '1–10岁');
+  assert.equal(dec0.years[0].text, '辛未');
+  assert.equal(dec0.years[1].text, '壬申');
+  const dec6 = computeAnnualDecade(7, 7, 6, 6);
+  assert.equal(dec6.years[0].age, 61);
+  assert.equal(dec6.years[0].text, '辛未');
+});
+
+test('六柱（四柱+大运+流年）与单流年五柱的刑冲合会与标记', () => {
+  const natal = ['辛未', '辛卯', '庚戌', '壬午'].map((gz, i) => ({ ...p(gz), role: 'natal', name: ['年', '月', '日', '时'][i] }));
+  // 只选流年丁亥（无大运）：第 5 柱应标作「岁」且触发亥卯未合木（流年引动）
+  const annualOnly = [...natal, { ...p('丁亥'), role: 'annual', name: '岁' }];
+  const tAnnual = computeTies(annualOnly);
+  const wood = tAnnual.find((t) => t.label === '亥卯未合木');
+  assert.ok(wood);
+  assert.equal(wood.fromLuck, false);
+  assert.equal(wood.fromAnnual, true);
+  assert.ok(describeTie(annualOnly, wood).includes('流年引动'));
+  assert.ok(describeFocus(annualOnly, 8, tAnnual).startsWith('岁干丁属火'));
+
+  // 同时选大运丁亥 + 流年丙戌：6 柱并参
+  const six = [
+    ...natal,
+    { ...p('丁亥'), role: 'luck', name: '运' },
+    { ...p('丙戌'), role: 'annual', name: '岁' },
+  ];
+  const tSix = computeTies(six);
+  const bingXin = tSix.find((t) => t.label === '丙辛合水');
+  assert.ok(bingXin);
+  assert.equal(bingXin.fromAnnual, true);
+  const dingRen = tSix.find((t) => t.label === '丁壬合木');
+  assert.ok(dingRen);
+  assert.equal(dingRen.fromLuck, true);
 });

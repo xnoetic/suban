@@ -1,18 +1,21 @@
 // 八字命例交互排盘（素版公共组件）。
-// 原局四柱框内定盘，选大运后 FLIP 平滑并入右侧同排；支持任选干支切换视角、
-// 点击刑冲合会关系签聚焦参与字、素盘切换与键盘四向漫游。
+// 原局四柱框内定盘，支持自动大运（性别未注明时男女并排）、推算流年（十年切换与大运联动）、
+// 四/五/六柱同排 FLIP 动效、刑冲合会关系签聚焦、素盘切换、多造合排切换与正文命例锚点联动。
 import {
   STEMS,
   BRANCHES,
   TIES_REL,
   TEN_GODS,
   TEN_GOD_SHORT,
+  DEFAULT_ANNUAL_DECADES,
   parseGlyph,
   stemPhase,
   branchPhase,
   tenGodIndex,
   hiddenStemsOf,
   nayinName,
+  computeLuck,
+  computeAnnualDecade,
   relatePair,
   computeTies,
   describeFocus,
@@ -20,6 +23,7 @@ import {
 } from './case-core.js';
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+const NATAL_NAMES = ['年', '月', '日', '时'];
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function snapPositions(els) {
@@ -45,6 +49,17 @@ function glide(els, before, duration = 260) {
       );
     }
   }
+}
+
+function flyIn(el, srcPos) {
+  if (!el || !srcPos || reducedMotion() || typeof el.animate !== 'function') return;
+  const r = el.getBoundingClientRect();
+  const dx = srcPos.x - (r.left + r.width / 2);
+  const dy = srcPos.y - (r.top + r.height / 2);
+  el.animate(
+    [{ opacity: 0.25, transform: `translate(${dx}px, ${dy}px) scale(0.86)` }, { opacity: 1, transform: 'none' }],
+    { duration: 300, easing: EASE },
+  );
 }
 
 function setGlyphVisual(btn, char, phase, subText) {
@@ -81,20 +96,89 @@ function fillHiddenStems(el, branch, dayStem) {
   }
 }
 
+function makeLuckButton(step, trackKind, stepIdx) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-pressed', 'false');
+  btn.dataset.luck = step.text;
+  btn.dataset.track = trackKind;
+  btn.dataset.step = String(stepIdx);
+  const gz = document.createElement('span');
+  gz.className = 'luck-gz';
+  const sp = document.createElement('span');
+  sp.className = `wx-${step.stemPhase}`;
+  sp.textContent = STEMS[step.stem];
+  const bp = document.createElement('span');
+  bp.className = `wx-${step.branchPhase}`;
+  bp.textContent = BRANCHES[step.branch];
+  gz.append(sp, bp);
+  btn.append(gz);
+  if (step.stemGodShort) {
+    const god = document.createElement('small');
+    god.className = 'luck-god';
+    god.textContent = `${step.stemGodShort}${step.branchGodShort}`;
+    btn.append(god);
+  }
+  return btn;
+}
+
+function makeAnnualButton(y, isSelected) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-pressed', String(isSelected));
+  btn.dataset.annual = y.text;
+  btn.dataset.age = String(y.age);
+  const gz = document.createElement('span');
+  gz.className = 'luck-gz';
+  const sp = document.createElement('span');
+  sp.className = `wx-${y.stemPhase}`;
+  sp.textContent = STEMS[y.stem];
+  const bp = document.createElement('span');
+  bp.className = `wx-${y.branchPhase}`;
+  bp.textContent = BRANCHES[y.branch];
+  gz.append(sp, bp);
+  const god = document.createElement('small');
+  god.className = 'luck-god';
+  god.textContent = `${y.stemGodShort}${y.branchGodShort}`;
+  const age = document.createElement('small');
+  age.className = 'annual-age';
+  age.textContent = `${y.age}岁`;
+  btn.append(gz, god, age);
+  return btn;
+}
+
 export function bindCase(el) {
   if (!el || el.dataset.caseBound === '1') return;
   el.dataset.caseBound = '1';
 
   const natalWrap = el.querySelector('.case-natal');
-  const added = el.querySelector('.pillar.added');
+  const luckCol = el.querySelector('.pillar.added[data-slot="luck"]') || el.querySelector('.pillar.added');
+  const annualCol = el.querySelector('.pillar.added[data-slot="annual"]');
   const natalPillarsEl = [...el.querySelectorAll('.case-natal .pillar')];
-  const allButtons = [...el.querySelectorAll('.pillar button[data-kind]')];
-  const luckButtons = [...el.querySelectorAll('.luck button')];
+  const natalButtons = [...el.querySelectorAll('.case-natal .pillar button[data-kind]')];
+  const luckColButtons = luckCol ? [...luckCol.querySelectorAll('button[data-kind]')] : [];
+  const annualColButtons = annualCol ? [...annualCol.querySelectorAll('button[data-kind]')] : [];
+  const allPillarButtons = [...natalButtons, ...luckColButtons, ...annualColButtons];
   const tiesWrap = el.querySelector('.case-ties');
+  const luckGroup = el.querySelector('.luck-group');
+  const annualWrap = el.querySelector('.annual');
+  const annualRangeEl = annualWrap?.querySelector('.annual-range');
+  const annualTrackEl = annualWrap?.querySelector('.annual-track');
+  const annualStepBtns = annualWrap ? [...annualWrap.querySelectorAll('.annual-step')] : [];
   const statusEl = el.querySelector('.status');
   const pureBtn = el.querySelector('.case-pure-btn');
+  const furtherLink = el.querySelector('.further a');
+  const switcherBtns = [...el.querySelectorAll('.case-sw-btn')];
 
-  if (allButtons.length < 8) return;
+  if (natalButtons.length < 8) return;
+
+  let entries = null;
+  if (el.dataset.cases) {
+    try {
+      const parsed = JSON.parse(el.dataset.cases);
+      if (Array.isArray(parsed) && parsed.length > 1) entries = parsed;
+    } catch { }
+  }
 
   const glyphOfBtn = (btn) => {
     const gEl = btn.querySelector('.glyph');
@@ -102,32 +186,59 @@ export function bindCase(el) {
     return parseGlyph(raw[0] || '', btn.dataset.kind);
   };
 
-  // 底本刻错不成干支的，保留原样说明，不强排关系
-  const odd = allButtons.slice(0, 8).findIndex((b) => glyphOfBtn(b).i < 0);
-  if (odd >= 0) {
-    const base = odd - (odd % 2);
-    const pair = [allButtons[base], allButtons[base + 1]]
-      .map((b) => (b.querySelector('.glyph')?.textContent || b.firstChild?.data || '').trim())
-      .join('');
-    if (statusEl) statusEl.textContent = `底本这里印作「${pair}」，不成干支，所以不排关系。`;
-    return;
-  }
-
-  const natalPillars = [];
-  for (let i = 0; i < 4; i++) {
-    natalPillars.push({
-      stem: glyphOfBtn(allButtons[i * 2]).i,
-      branch: glyphOfBtn(allButtons[i * 2 + 1]).i,
-    });
-  }
-  const dayStem = natalPillars[2].stem;
-
-  let activeLuck = null; // { stem, branch, text } | null
-  let focusIdx = 4;      // 默认聚焦日干
+  let natalPillars = [];
+  let dayStem = 0;
+  let activeLuck = null;   // { stem, branch, text, track, step } | null
+  let activeAnnual = null; // { stem, branch, text, age } | null
+  let currentDecade = 0;
+  let activeEntryIdx = 0;
+  let focusBtn = natalButtons[4];
   let activeTieLabel = null;
 
-  const activePillars = () => (activeLuck ? [...natalPillars, activeLuck] : natalPillars);
-  const visibleButtons = () => (activeLuck ? allButtons.slice(0, 10) : allButtons.slice(0, 8));
+  function readNatalFromDom() {
+    const odd = natalButtons.findIndex((b) => glyphOfBtn(b).i < 0);
+    if (odd >= 0) {
+      const base = odd - (odd % 2);
+      const pair = [natalButtons[base], natalButtons[base + 1]]
+        .map((b) => (b.querySelector('.glyph')?.textContent || b.firstChild?.data || '').trim())
+        .join('');
+      if (statusEl) statusEl.textContent = `底本这里印作「${pair}」，不成干支，所以不排关系。`;
+      return false;
+    }
+    natalPillars = [];
+    for (let i = 0; i < 4; i++) {
+      natalPillars.push({
+        stem: glyphOfBtn(natalButtons[i * 2]).i,
+        branch: glyphOfBtn(natalButtons[i * 2 + 1]).i,
+        role: 'natal',
+        name: NATAL_NAMES[i],
+      });
+    }
+    dayStem = natalPillars[2].stem;
+    return true;
+  }
+
+  if (!readNatalFromDom()) return;
+
+  const activePillars = () => {
+    const list = [...natalPillars];
+    if (activeLuck) list.push({ stem: activeLuck.stem, branch: activeLuck.branch, role: 'luck', name: '运' });
+    if (activeAnnual) list.push({ stem: activeAnnual.stem, branch: activeAnnual.branch, role: 'annual', name: '岁' });
+    return list;
+  };
+
+  const visibleButtons = () => {
+    const list = [...natalButtons];
+    if (activeLuck && luckColButtons.length === 2) list.push(...luckColButtons);
+    if (activeAnnual && annualColButtons.length === 2) list.push(...annualColButtons);
+    return list;
+  };
+
+  function syncTransitClasses() {
+    el.classList.toggle('has-luck-col', Boolean(activeLuck));
+    el.classList.toggle('has-annual-col', Boolean(activeAnnual));
+    el.classList.toggle('has-both-transits', Boolean(activeLuck && activeAnnual));
+  }
 
   function renderTies(pillars, ties) {
     if (!tiesWrap) return;
@@ -140,13 +251,16 @@ export function bindCase(el) {
     for (const tie of ties) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `tie-chip tie-${tie.kind}${tie.fromLuck ? ' is-luck' : ''}`;
+      const isTransit = tie.fromLuck || tie.fromAnnual;
+      btn.className = `tie-chip tie-${tie.kind}${isTransit ? ' is-luck' : ''}`;
       btn.setAttribute('aria-pressed', String(activeTieLabel === tie.label));
       btn.textContent = tie.label;
-      if (tie.fromLuck) {
+      if (isTransit) {
         const tag = document.createElement('span');
         tag.className = 'tie-luck-mark';
-        tag.textContent = '运';
+        tag.textContent = tie.fromLuck && tie.fromAnnual ? '岁运' : tie.fromAnnual ? '岁' : '运';
+        if (tie.fromLuck && tie.fromAnnual) tag.classList.add('is-both');
+        else if (tie.fromAnnual) tag.classList.add('is-annual');
         btn.append(tag);
       }
       btn.addEventListener('click', () => {
@@ -164,21 +278,24 @@ export function bindCase(el) {
     if (!activeTie) activeTieLabel = null;
 
     const btns = visibleButtons();
+    let focusIdx = btns.indexOf(focusBtn);
+    if (focusIdx < 0) {
+      focusBtn = natalButtons[4];
+      focusIdx = 4;
+    }
+
     const focalPillar = pillars[Math.floor(focusIdx / 2)];
     const focalGlyph = focusIdx % 2 === 0
       ? { kind: 'stem', i: focalPillar.stem }
       : { kind: 'branch', i: focalPillar.branch };
     const isDayFocus = focusIdx === 4;
 
-    // 决定是否进入「高亮聚焦态」（选中刑冲合会关系签，或点击了非日干字）
-    const focusMask = activeTie ? activeTie.mask : (!isDayFocus ? (1 << focusIdx) : 0);
     let litMask = activeTie ? activeTie.mask : 0;
     if (!activeTie && !isDayFocus) {
       litMask = 1 << focusIdx;
       for (const t of ties) {
         if (t.mask & (1 << focusIdx)) litMask |= t.mask;
       }
-      // 若无直接合冲刑害，不压暗其余字
       if (litMask === (1 << focusIdx)) litMask = 0;
     }
 
@@ -236,9 +353,34 @@ export function bindCase(el) {
         ? describeTie(pillars, activeTie)
         : describeFocus(pillars, focusIdx, ties);
     }
+  }
 
-    // 避免未使用警告
-    void focusMask;
+  function renderAnnualDecade(decadeIdx) {
+    if (!annualWrap || !annualTrackEl) return;
+    currentDecade = Math.max(0, Math.min(DEFAULT_ANNUAL_DECADES - 1, decadeIdx));
+    annualWrap.dataset.decade = String(currentDecade);
+    const dec = computeAnnualDecade(natalPillars[0].stem, natalPillars[0].branch, dayStem, currentDecade);
+    if (!dec) {
+      annualWrap.hidden = true;
+      return;
+    }
+    annualWrap.hidden = false;
+    if (annualRangeEl) annualRangeEl.textContent = dec.label;
+    for (const stepBtn of annualStepBtns) {
+      const dir = Number(stepBtn.dataset.dir);
+      stepBtn.disabled = dir < 0 ? currentDecade <= 0 : currentDecade >= DEFAULT_ANNUAL_DECADES - 1;
+    }
+    annualTrackEl.replaceChildren();
+    for (const y of dec.years) {
+      const selected = Boolean(activeAnnual && activeAnnual.age === y.age && activeAnnual.text === y.text);
+      const btn = makeAnnualButton(y, selected);
+      btn.addEventListener('click', () => selectAnnual(btn));
+      annualTrackEl.append(btn);
+    }
+  }
+
+  function allLuckButtons() {
+    return [...el.querySelectorAll('.luck button[data-luck]')];
   }
 
   function selectLuck(btn) {
@@ -249,43 +391,189 @@ export function bindCase(el) {
     if (opening && (s < 0 || b < 0)) return;
 
     const movers = natalWrap ? [natalWrap] : natalPillarsEl;
+    if (annualCol && !annualCol.hidden) movers.push(annualCol);
     const before = snapPositions(movers);
     const srcPos = opening ? snapPositions([btn])[0] : null;
 
-    for (const x of luckButtons) x.setAttribute('aria-pressed', String(x === btn && opening));
+    for (const x of allLuckButtons()) x.setAttribute('aria-pressed', String(x === btn && opening));
 
     if (opening) {
-      activeLuck = { stem: s, branch: b, text: raw.slice(0, 2) };
-      if (added) {
-        const sBtn = added.querySelector('button[data-kind="stem"]');
-        const bBtn = added.querySelector('button[data-kind="branch"]');
-        const cgEl = added.querySelector('.canggan');
-        const nyEl = added.querySelector('.nayin');
+      const track = btn.dataset.track || 'book';
+      const step = Number(btn.dataset.step);
+      activeLuck = { stem: s, branch: b, text: raw.slice(0, 2), track, step: Number.isFinite(step) ? step : -1 };
+      if (luckCol) {
+        const whenEl = luckCol.querySelector('.when');
+        const hasDual = el.querySelectorAll('.luck[data-track-kind="male"], .luck[data-track-kind="female"]').length >= 2;
+        if (whenEl) whenEl.textContent = hasDual ? (track === 'female' ? '女运' : '男运') : '运';
+        const sBtn = luckCol.querySelector('button[data-kind="stem"]');
+        const bBtn = luckCol.querySelector('button[data-kind="branch"]');
+        const cgEl = luckCol.querySelector('.canggan');
+        const nyEl = luckCol.querySelector('.nayin');
         if (sBtn) setGlyphVisual(sBtn, STEMS[s], stemPhase(s), TEN_GODS[tenGodIndex(dayStem, s)]);
         if (bBtn) setGlyphVisual(bBtn, BRANCHES[b], branchPhase(b), TEN_GODS[tenGodIndex(dayStem, hiddenStemsOf(b)[0])]);
         fillHiddenStems(cgEl, b, dayStem);
         if (nyEl) nyEl.textContent = nayinName(s, b);
-        added.hidden = false;
+        luckCol.hidden = false;
       }
-      el.classList.add('has-luck-col');
+      // 选第 k 步大运时自动把流年视图切到对应十年，便于顺手点选该运流年
+      if (Number.isInteger(step) && step >= 0 && step < DEFAULT_ANNUAL_DECADES) {
+        renderAnnualDecade(step);
+      }
     } else {
       activeLuck = null;
-      if (added) added.hidden = true;
-      el.classList.remove('has-luck-col');
-      if (focusIdx >= 8) focusIdx = 4;
+      if (luckCol) luckCol.hidden = true;
+      if (luckColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+    }
+
+    syncTransitClasses();
+    render();
+    glide(movers, before, 260);
+    if (opening) flyIn(luckCol, srcPos);
+  }
+
+  function selectAnnual(btn) {
+    const opening = btn.getAttribute('aria-pressed') !== 'true';
+    const raw = (btn.dataset.annual || btn.textContent || '').trim();
+    const age = Number(btn.dataset.age);
+    const s = STEMS.indexOf(raw[0] || '');
+    const b = BRANCHES.indexOf(raw[1] || '');
+    if (opening && (s < 0 || b < 0)) return;
+
+    const movers = natalWrap ? [natalWrap] : natalPillarsEl;
+    if (luckCol && !luckCol.hidden) movers.push(luckCol);
+    const before = snapPositions(movers);
+    const srcPos = opening ? snapPositions([btn])[0] : null;
+
+    if (annualTrackEl) {
+      for (const x of annualTrackEl.querySelectorAll('button[data-annual]')) {
+        x.setAttribute('aria-pressed', String(x === btn && opening));
+      }
+    }
+
+    if (opening) {
+      activeAnnual = { stem: s, branch: b, text: raw.slice(0, 2), age: Number.isFinite(age) ? age : 0 };
+      if (annualCol) {
+        const whenEl = annualCol.querySelector('.when');
+        if (whenEl) whenEl.textContent = activeAnnual.age > 0 ? `岁 · ${activeAnnual.age}岁` : '岁';
+        const sBtn = annualCol.querySelector('button[data-kind="stem"]');
+        const bBtn = annualCol.querySelector('button[data-kind="branch"]');
+        const cgEl = annualCol.querySelector('.canggan');
+        const nyEl = annualCol.querySelector('.nayin');
+        if (sBtn) setGlyphVisual(sBtn, STEMS[s], stemPhase(s), TEN_GODS[tenGodIndex(dayStem, s)]);
+        if (bBtn) setGlyphVisual(bBtn, BRANCHES[b], branchPhase(b), TEN_GODS[tenGodIndex(dayStem, hiddenStemsOf(b)[0])]);
+        fillHiddenStems(cgEl, b, dayStem);
+        if (nyEl) nyEl.textContent = nayinName(s, b);
+        annualCol.hidden = false;
+      }
+    } else {
+      activeAnnual = null;
+      if (annualCol) annualCol.hidden = true;
+      if (annualColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+    }
+
+    syncTransitClasses();
+    render();
+    glide(movers, before, 260);
+    if (opening) flyIn(annualCol, srcPos);
+  }
+
+  function rebuildComputedLuck(gender) {
+    if (!luckGroup) return;
+    luckGroup.replaceChildren();
+    const yStem = natalPillars[0].stem;
+    const mStem = natalPillars[1].stem;
+    const mBranch = natalPillars[1].branch;
+    const yearYang = (yStem & 1) === 0;
+    const specs = [];
+    if (gender !== 2) specs.push({ title: '男命大运', dir: yearYang ? '顺行' : '逆行', kind: 'male', female: false });
+    if (gender !== 1) specs.push({ title: '女命大运', dir: yearYang ? '逆行' : '顺行', kind: 'female', female: true });
+    for (const sp of specs) {
+      const steps = computeLuck(yStem, mStem, mBranch, dayStem, sp.female);
+      if (!steps.length) continue;
+      const row = document.createElement('div');
+      row.className = 'luck';
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', sp.title);
+      row.dataset.trackKind = sp.kind;
+      const head = document.createElement('div');
+      head.className = 'luck-head';
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = sp.title;
+      const badge = document.createElement('span');
+      badge.className = 'case-badge';
+      badge.textContent = `推算 · ${sp.dir}`;
+      head.append(when, badge);
+      const track = document.createElement('div');
+      track.className = 'luck-track';
+      steps.forEach((step, idx) => {
+        const b = makeLuckButton(step, sp.kind, idx);
+        b.addEventListener('click', () => selectLuck(b));
+        track.append(b);
+      });
+      row.append(head, track);
+      luckGroup.append(row);
+    }
+  }
+
+  function switchEntry(idx) {
+    if (!entries || idx < 0 || idx >= entries.length) return;
+    activeEntryIdx = idx;
+    const entry = entries[idx];
+    const pillars = entry.p;
+    if (!Array.isArray(pillars) || pillars.length < 4) return;
+
+    const nextNatal = [];
+    for (let i = 0; i < 4; i++) {
+      const s = STEMS.indexOf(pillars[i][0] || '');
+      const b = BRANCHES.indexOf(pillars[i][1] || '');
+      if (s < 0 || b < 0) return;
+      nextNatal.push({ stem: s, branch: b, role: 'natal', name: NATAL_NAMES[i] });
+    }
+
+    natalPillars = nextNatal;
+    dayStem = natalPillars[2].stem;
+    activeLuck = null;
+    activeAnnual = null;
+    activeTieLabel = null;
+    focusBtn = natalButtons[4];
+    if (luckCol) luckCol.hidden = true;
+    if (annualCol) annualCol.hidden = true;
+    syncTransitClasses();
+
+    for (let i = 0; i < 4; i++) {
+      const col = natalPillarsEl[i];
+      const p = natalPillars[i];
+      const sBtn = natalButtons[i * 2];
+      const bBtn = natalButtons[i * 2 + 1];
+      const sGod = i === 2 ? '日主' : TEN_GODS[tenGodIndex(dayStem, p.stem)];
+      const bGod = TEN_GODS[tenGodIndex(dayStem, hiddenStemsOf(p.branch)[0])];
+      setGlyphVisual(sBtn, STEMS[p.stem], stemPhase(p.stem), sGod);
+      setGlyphVisual(bBtn, BRANCHES[p.branch], branchPhase(p.branch), bGod);
+      fillHiddenStems(col?.querySelector('.canggan'), p.branch, dayStem);
+      const nyEl = col?.querySelector('.nayin');
+      if (nyEl) nyEl.textContent = nayinName(p.stem, p.branch);
+    }
+
+    el.setAttribute('aria-label', `命例 ${pillars.join(' ')}`);
+    el.dataset.gender = String(entry.g || 0);
+    rebuildComputedLuck(entry.g || 0);
+    renderAnnualDecade(0);
+
+    if (furtherLink && entry.h) {
+      furtherLink.href = entry.h;
+      if (entry.ht) furtherLink.textContent = entry.ht;
+    }
+
+    for (const sw of switcherBtns) {
+      const on = Number(sw.dataset.entryIdx) === idx;
+      sw.setAttribute('aria-pressed', String(on));
+      if (on && typeof sw.scrollIntoView === 'function') {
+        sw.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
+      }
     }
 
     render();
-    glide(movers, before, 260);
-    if (opening && added && srcPos && !reducedMotion() && typeof added.animate === 'function') {
-      const r = added.getBoundingClientRect();
-      const dx = srcPos.x - (r.left + r.width / 2);
-      const dy = srcPos.y - (r.top + r.height / 2);
-      added.animate(
-        [{ opacity: 0.25, transform: `translate(${dx}px, ${dy}px) scale(0.86)` }, { opacity: 1, transform: 'none' }],
-        { duration: 300, easing: EASE },
-      );
-    }
   }
 
   function togglePure() {
@@ -293,16 +581,18 @@ export function bindCase(el) {
     if (pureBtn) pureBtn.setAttribute('aria-pressed', String(pure));
   }
 
-  for (let i = 0; i < allButtons.length; i++) {
-    const btn = allButtons[i];
+  for (const btn of allPillarButtons) {
     btn.disabled = false;
     btn.addEventListener('click', () => {
       activeTieLabel = null;
-      focusIdx = i;
+      focusBtn = btn;
       render();
     });
     btn.addEventListener('keydown', (e) => {
-      const cols = activeLuck ? 5 : 4;
+      const btns = visibleButtons();
+      const i = btns.indexOf(btn);
+      if (i < 0) return;
+      const cols = Math.floor(btns.length / 2);
       const col = Math.floor(i / 2);
       const row = i % 2;
       let next = -1;
@@ -311,24 +601,46 @@ export function bindCase(el) {
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') next = col * 2 + (1 - row);
       else if (e.key === 'Escape') {
         activeTieLabel = null;
-        focusIdx = 4;
+        focusBtn = natalButtons[4];
         render();
-        allButtons[4].focus({ preventScroll: true });
+        natalButtons[4].focus({ preventScroll: true });
         return;
       }
-      if (next >= 0 && next < cols * 2) {
+      if (next >= 0 && next < btns.length) {
         e.preventDefault();
         activeTieLabel = null;
-        focusIdx = next;
+        focusBtn = btns[next];
         render();
-        allButtons[next].focus({ preventScroll: true });
+        btns[next].focus({ preventScroll: true });
       }
     });
   }
 
-  for (const btn of luckButtons) {
+  for (const btn of allLuckButtons()) {
     btn.disabled = false;
     btn.addEventListener('click', () => selectLuck(btn));
+  }
+
+  for (const stepBtn of annualStepBtns) {
+    stepBtn.disabled = Number(stepBtn.dataset.dir) < 0;
+    stepBtn.addEventListener('click', () => {
+      const dir = Number(stepBtn.dataset.dir);
+      renderAnnualDecade(currentDecade + dir);
+    });
+  }
+
+  if (annualTrackEl) {
+    for (const btn of annualTrackEl.querySelectorAll('button[data-annual]')) {
+      btn.disabled = false;
+      btn.addEventListener('click', () => selectAnnual(btn));
+    }
+  }
+
+  for (const sw of switcherBtns) {
+    sw.addEventListener('click', () => {
+      const idx = Number(sw.dataset.entryIdx);
+      if (Number.isInteger(idx) && idx !== activeEntryIdx) switchEntry(idx);
+    });
   }
 
   if (pureBtn) {
@@ -341,7 +653,41 @@ export function bindCase(el) {
     togglePure();
   });
 
+  el.__switchCaseEntry = switchEntry;
+  el.__activeCaseEntry = () => activeEntryIdx;
   render();
+}
+
+function bindCaseRefLinks() {
+  if (typeof document === 'undefined' || document.__subanCaseRefBound) return;
+  document.__subanCaseRefBound = true;
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a.case-ref[data-case-target]');
+    if (!link) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const targetId = link.dataset.caseTarget;
+    const target = targetId ? document.getElementById(targetId) : null;
+    if (!target) return;
+    e.preventDefault();
+    if (link.closest('.ann-pop')) window.__dengxiaAnnotations?.closePop?.();
+    const idx = Number(link.dataset.caseIdx);
+    if (Number.isInteger(idx) && typeof target.__switchCaseEntry === 'function') {
+      target.__switchCaseEntry(idx);
+    }
+    if (window.__dengxiaPager?.on?.()) {
+      window.__dengxiaPager.show(target, { instant: reducedMotion() });
+    } else {
+      const rect = target.getBoundingClientRect();
+      const inView = rect.top >= 48 && rect.bottom <= window.innerHeight - 24;
+      if (!inView) {
+        target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+      }
+    }
+    target.classList.remove('insert-flash');
+    void target.offsetWidth;
+    target.classList.add('insert-flash');
+    setTimeout(() => target.classList.remove('insert-flash'), 1200);
+  });
 }
 
 export function mountAllCases(root = document) {
@@ -349,6 +695,7 @@ export function mountAllCases(root = document) {
 }
 
 if (typeof document !== 'undefined') {
+  bindCaseRefLinks();
   mountAllCases(document);
   document.addEventListener('dengxia:mount', ({ target }) => {
     if (target instanceof Element && target.matches('.case')) bindCase(target);

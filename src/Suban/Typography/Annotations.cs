@@ -20,13 +20,18 @@ public sealed record TextSpan(int Start, int End, InlineMarkKind Kind, string Id
     /// <summary><see cref="InlineMarkKind.Link"/> 才有：点这几个字去哪里，以及鼠标停上去的说明。</summary>
     public string? Href { get; init; }
     public string? Title { get; init; }
+    /// <summary>指向段下派生排盘锚点时填排盘元素 ID 与造序，拦截直跳并在原位切换排盘。</summary>
+    public string? CaseTarget { get; init; }
+    public int CaseIndex { get; init; }
 }
 
 /// <summary>
-/// 宿主把正文里的几个字指到别处去（如命例指到排盘站上的同一造）。<paramref name="At"/> 是那一段的 <see cref="Block.At"/>，
+/// 宿主把正文里的几个字指到别处去（如命例指向段下排盘或站外研读页）。<paramref name="At"/> 是那一段的 <see cref="Block.At"/>，
 /// 起止按 Rune 计，在这一段里数。字仍是原文的字，简繁共用；<paramref name="Layer"/> 是图层开关上的名字，一书只用一个。
 /// </summary>
-public sealed record InlineLink(int At, int Start, int End, string Href, string Title, string Layer);
+public sealed record InlineLink(
+    int At, int Start, int End, string Href, string Title, string Layer,
+    string? CaseTarget = null, int CaseIndex = 0);
 
 /// <summary>单条校勘异文或疑误记录。</summary>
 public sealed record VariantItem(
@@ -400,7 +405,13 @@ public sealed partial class AnnotationIndex
 
         if (inlineLinks is not null)
             foreach (var l in inlineLinks(book, volume))
-                raw.AddSpan(l.At, new(l.Start, l.End, InlineMarkKind.Link, "", l.Layer) { Href = l.Href, Title = l.Title });
+                raw.AddSpan(l.At, new(l.Start, l.End, InlineMarkKind.Link, "", l.Layer)
+                {
+                    Href = l.Href,
+                    Title = l.Title,
+                    CaseTarget = l.CaseTarget,
+                    CaseIndex = l.CaseIndex,
+                });
 
         if (raw.Variants.Count == 0 && raw.SpansByBlockAt.Count == 0 && raw.CrossRefs.Count == 0 && textbookFn.Footnotes.Count == 0)
             return VolumeAnnotations.Empty;
@@ -1246,8 +1257,16 @@ public static partial class InlineHtmlRenderer
             {
                 if (s.Start > at || s.End < next) continue;
                 if (s.Kind == InlineMarkKind.Link)
-                    html.Append("<a class=\"text-link\" href=\"").Append(encoder.Encode(s.Href ?? ""))
-                        .Append("\" title=\"").Append(encoder.Encode(s.Title ?? "")).Append("\">");
+                {
+                    if (!string.IsNullOrEmpty(s.CaseTarget))
+                        html.Append("<a class=\"text-link case-ref\" href=\"").Append(encoder.Encode(s.Href ?? $"#{s.CaseTarget}"))
+                            .Append("\" data-case-target=\"").Append(encoder.Encode(s.CaseTarget))
+                            .Append("\" data-case-idx=\"").Append(s.CaseIndex)
+                            .Append("\" title=\"").Append(encoder.Encode(s.Title ?? "")).Append("\">");
+                    else
+                        html.Append("<a class=\"text-link\" href=\"").Append(encoder.Encode(s.Href ?? ""))
+                            .Append("\" title=\"").Append(encoder.Encode(s.Title ?? "")).Append("\">");
+                }
                 else if (s.Kind == InlineMarkKind.Variant)
                     html.Append("<span class=\"vref\" data-vid=\"").Append(encoder.Encode(s.Id))
                         .Append("\" data-vkind=\"").Append(encoder.Encode(s.SubKind ?? "base")).Append("\">");

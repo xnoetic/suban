@@ -255,6 +255,7 @@ html:not([data-pure]) .text:not(.hide-link) .text-link {
   html:not([data-pure]) .text:not(.hide-link) .text-link:hover { background: var(--tint-zi); border-bottom-color: var(--ink-zi); }
 }
 :is(html[data-pure] .text, .text.hide-link) .text-link { pointer-events: none !important; }
+.text.hide-link .case.is-derived { display: none !important; }
 /* 微标本身不撑开行距，触摸范围保持手指可点。 */
 .text :is(.inote-pin, .fnref-pin, .vref-omit > .vref-pin, .xref-pin)::after {
   content: "";
@@ -453,8 +454,8 @@ html[data-reader-prefs]:not([data-annotations-unavailable]):not([data-note-mode=
   text-underline-offset: 0.18em;
 }
 
-/* 4. 净读原文模式：隐藏全部注标、古注、白话、校记、教材注释与互引装饰，保留纯正文 */
-html[data-pure] .text :is(.inote-pin, .fnref-pin, .fn-section, .fn-standalone-wrap, .fn-def-block:not(.passage-reveal), .vref-pin, .xref-pin, details.gloss, .commentaries, .artifact),
+/* 4. 净读原文模式：隐藏全部注标、古注、白话、校记、教材注释、互引装饰与段下派生排盘，保留纯正文 */
+html[data-pure] .text :is(.inote-pin, .fnref-pin, .fn-section, .fn-standalone-wrap, .fn-def-block:not(.passage-reveal), .vref-pin, .xref-pin, details.gloss, .commentaries, .artifact, .case.is-derived),
 html[data-pure] .text [data-author]:not(.passage-reveal),
 html[data-pure] .text .inote:not(.passage-reveal) .inote-raw,
 html[data-pure] .text .fnref:not(.passage-reveal) .fnref-raw {

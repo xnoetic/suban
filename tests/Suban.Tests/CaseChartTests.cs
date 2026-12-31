@@ -59,10 +59,53 @@ public sealed class CaseChartTests
         // 午藏丁己
         Assert.Equal(['丁', '己'], a.Pillars[2].Hidden.Select(h => h.Stem).ToArray());
 
-        // 大运十神简标
+        // 大运十神简标与原书大运保留
         Assert.Equal(2, a.Luck.Count);
         Assert.Equal("杀", a.Luck[0].StemGodShort);
         Assert.Equal("比", a.Luck[0].BranchGodShort);
+        Assert.Single(a.Tracks);
+        Assert.False(a.Tracks[0].Computed);
+
+        // 全部有效命例均自动推算 8 组十年流年（1–80 岁），第 1 岁与第 61 岁同为年柱辛卯
+        Assert.Equal(8, a.Decades.Count);
+        Assert.Equal("1–10岁", a.Decades[0].Label);
+        Assert.Equal("辛卯", a.Decades[0].Years[0].Text);
+        Assert.Equal("壬辰", a.Decades[0].Years[1].Text);
+        Assert.Equal("辛卯", a.Decades[6].Years[0].Text);
+        Assert.Equal(61, a.Decades[6].Years[0].Age);
+    }
+
+    [Fact]
+    public void Analyze_AutoComputesDualGenderLuckWhenGenderUnspecified()
+    {
+        // 《三命通会》时上正官：辛未 辛卯 庚戌 壬午（阴年辛，月柱辛卯）
+        var unknown = CaseChart.Analyze(new Case(["辛未", "辛卯", "庚戌", "壬午"], []));
+        Assert.True(unknown.IsValid);
+        Assert.Equal(2, unknown.Tracks.Count);
+        Assert.True(unknown.Tracks[0].Computed);
+        Assert.Equal(CaseGender.Male, unknown.Tracks[0].Gender);
+        Assert.Equal("逆行", unknown.Tracks[0].Direction);
+        Assert.Equal(
+            ["庚寅", "己丑", "戊子", "丁亥", "丙戌", "乙酉", "甲申", "癸未"],
+            unknown.Tracks[0].Steps.Select(s => s.Text).ToArray());
+
+        Assert.True(unknown.Tracks[1].Computed);
+        Assert.Equal(CaseGender.Female, unknown.Tracks[1].Gender);
+        Assert.Equal("顺行", unknown.Tracks[1].Direction);
+        Assert.Equal(
+            ["壬辰", "癸巳", "甲午", "乙未", "丙申", "丁酉", "戊戌", "己亥"],
+            unknown.Tracks[1].Steps.Select(s => s.Text).ToArray());
+
+        // 明确男命只排男命大运；明确女命只排女命大运
+        var male = CaseChart.Analyze(new Case(["甲子", "丙寅", "戊辰", "庚申"], []) { Gender = CaseGender.Male });
+        Assert.Single(male.Tracks);
+        Assert.Equal("顺行", male.Tracks[0].Direction);
+        Assert.Equal(["丁卯", "戊辰", "己巳"], male.Tracks[0].Steps.Take(3).Select(s => s.Text).ToArray());
+
+        var female = CaseChart.Analyze(new Case(["甲子", "丙寅", "戊辰", "庚申"], []) { Gender = CaseGender.Female });
+        Assert.Single(female.Tracks);
+        Assert.Equal("逆行", female.Tracks[0].Direction);
+        Assert.Equal(["乙丑", "甲子", "癸亥"], female.Tracks[0].Steps.Take(3).Select(s => s.Text).ToArray());
     }
 
     [Fact]

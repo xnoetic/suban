@@ -1,15 +1,59 @@
 @model Case
 @{
     var reader = ViewData["ReaderView"] as ReaderView;
+    var host = ViewData["ReaderHost"] as ReaderHostOptions;
     var variantIds = reader is not null && Model.At >= 0 ? reader.CaseVariantsFor(Model.At) : [];
     var chart = CaseChart.Analyze(Model);
-    var caseLink = (ViewData["ReaderHost"] as ReaderHostOptions)?.CaseLink?.Invoke(Model);
+    var caseLink = host?.CaseLink?.Invoke(Model);
+    var isDerived = Model.At < 0;
+    var hasEntries = Model.Entries.Count > 1;
+    string? entriesJson = null;
+    if (hasEntries)
+    {
+        var payload = Model.Entries.Select(e =>
+        {
+            var eLink = host?.CaseLink?.Invoke(new Case(e.Pillars, []) { Gender = e.Gender, Label = e.Label });
+            return new
+            {
+                p = e.Pillars,
+                g = (int)e.Gender,
+                l = e.Label,
+                h = eLink?.Href,
+                ht = eLink?.Text,
+            };
+        }).ToArray();
+        entriesJson = SafeJson.Serialize(payload);
+    }
+    var tagText = hasEntries
+        ? $"文中命例 · 共 {Model.Entries.Count} 造"
+        : !string.IsNullOrWhiteSpace(Model.Label)
+            ? (isDerived ? $"文中命例 · {Model.Label}" : Model.Label)
+            : (isDerived ? "文中命例" : null);
+    var firstDecade = chart.Decades.Count > 0 ? chart.Decades[0] : null;
 }
-<figure class="case@(chart.IsValid ? "" : " is-invalid")" aria-label="命例 @string.Join(' ', Model.Pillars)" lang="zh-Hans" data-case-at="@(Model.At >= 0 ? Model.At : null)" data-variants="@(variantIds.Count > 0 ? string.Join(',', variantIds) : null)">
-    @if (chart.IsValid)
+<figure id="@Model.AnchorId" class="case@(chart.IsValid ? "" : " is-invalid")@(isDerived ? " is-derived" : "")" aria-label="命例 @string.Join(' ', Model.Pillars)" lang="zh-Hans" data-case-at="@(Model.At >= 0 ? Model.At : null)" data-derived-case="@(isDerived ? "1" : null)" data-gender="@((int)Model.Gender)" data-variants="@(variantIds.Count > 0 ? string.Join(',', variantIds) : null)" data-cases="@entriesJson">
+    @if (chart.IsValid || tagText is not null)
     {
         <div class="case-bar">
-            <button type="button" class="case-pure-btn" hidden aria-pressed="false" title="收起十神、藏干与纳音，只看八字原字">素盘</button>
+            @if (tagText is not null)
+            {
+                <span class="case-tag" lang="@(reader?.Book.Lang ?? "zh-Hans")">@tagText</span>
+            }
+            @if (chart.IsValid)
+            {
+                <button type="button" class="case-pure-btn" hidden aria-pressed="false" title="收起十神、藏干与纳音，只看八字原字">素盘</button>
+            }
+        </div>
+    }
+    @if (hasEntries)
+    {
+        <div class="case-switcher" role="group" aria-label="切换本段命例">
+            @for (var ei = 0; ei < Model.Entries.Count; ei++)
+            {
+                var entry = Model.Entries[ei];
+                var btnText = !string.IsNullOrWhiteSpace(entry.Label) ? entry.Label : string.Concat(entry.Pillars);
+                <button type="button" class="case-sw-btn" data-entry-idx="@ei" aria-pressed="@(ei == 0 ? "true" : "false")" lang="@(reader?.Book.Lang ?? "zh-Hans")" title="@string.Join(' ', entry.Pillars)@(string.IsNullOrWhiteSpace(entry.Label) ? "" : $" · {entry.Label}")">@btnText</button>
+            }
         </div>
     }
     <div class="pillars">
@@ -43,11 +87,18 @@
                 </div>
             }
         </div>
-        <div class="pillar added" hidden>
+        <div class="pillar added added-luck" data-slot="luck" hidden>
             <span class="when">运</span>
             <button type="button" disabled data-kind="stem" aria-pressed="false"><span class="glyph"></span><i></i></button>
             <button type="button" disabled data-kind="branch" aria-pressed="false"><span class="glyph"></span><i></i></button>
             <div class="canggan" aria-label="大运地支藏干"></div>
+            <span class="nayin"></span>
+        </div>
+        <div class="pillar added added-annual" data-slot="annual" hidden>
+            <span class="when">岁</span>
+            <button type="button" disabled data-kind="stem" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <button type="button" disabled data-kind="branch" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <div class="canggan" aria-label="流年地支藏干"></div>
             <span class="nayin"></span>
         </div>
     </div>
@@ -57,19 +108,58 @@
             <button type="button" disabled class="tie-chip tie-@tie.Kind" aria-pressed="false">@tie.Label</button>
         }
     </div>
-    @if (chart.Luck.Count > 0)
+    @if (chart.Tracks.Count > 0)
     {
-        <div class="luck" role="group" aria-label="大运">
-            <span class="when">大运</span>
-            <div class="luck-track">
-                @foreach (var l in chart.Luck)
-                {
-                    <button type="button" disabled aria-pressed="false" data-luck="@l.Text">
-                        <span class="luck-gz"><span class="@(l.StemPhase >= 0 ? $"wx-{l.StemPhase}" : null)">@l.Stem</span><span class="@(l.BranchPhase >= 0 ? $"wx-{l.BranchPhase}" : null)">@l.Branch</span></span>
-                        @if (!string.IsNullOrEmpty(l.StemGodShort))
+        <div class="luck-group">
+            @foreach (var track in chart.Tracks)
+            {
+                var trackKind = !track.Computed ? "book" : track.Gender == CaseGender.Female ? "female" : "male";
+                <div class="luck" role="group" aria-label="@track.Title" data-track-kind="@trackKind">
+                    <div class="luck-head">
+                        <span class="when">@track.Title</span>
+                        @if (track.Computed)
                         {
-                            <small class="luck-god">@l.StemGodShort@l.BranchGodShort</small>
+                            <span class="case-badge">推算 · @track.Direction</span>
                         }
+                    </div>
+                    <div class="luck-track">
+                        @for (var li = 0; li < track.Steps.Count; li++)
+                        {
+                            var l = track.Steps[li];
+                            <button type="button" disabled aria-pressed="false" data-luck="@l.Text" data-track="@trackKind" data-step="@li">
+                                <span class="luck-gz"><span class="@(l.StemPhase >= 0 ? $"wx-{l.StemPhase}" : null)">@l.Stem</span><span class="@(l.BranchPhase >= 0 ? $"wx-{l.BranchPhase}" : null)">@l.Branch</span></span>
+                                @if (!string.IsNullOrEmpty(l.StemGodShort))
+                                {
+                                    <small class="luck-god">@l.StemGodShort@l.BranchGodShort</small>
+                                }
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    @if (firstDecade is not null)
+    {
+        <div class="annual" role="group" aria-label="流年" data-decade="0">
+            <div class="annual-head">
+                <div class="annual-title">
+                    <span class="when">流年</span>
+                    <span class="case-badge">推算</span>
+                </div>
+                <div class="annual-nav">
+                    <button type="button" disabled class="annual-step" data-dir="-1" aria-label="上十年">‹</button>
+                    <span class="annual-range">@firstDecade.Label</span>
+                    <button type="button" disabled class="annual-step" data-dir="1" aria-label="下十年">›</button>
+                </div>
+            </div>
+            <div class="annual-track">
+                @foreach (var y in firstDecade.Years)
+                {
+                    <button type="button" disabled aria-pressed="false" data-annual="@y.Text" data-age="@y.Age">
+                        <span class="luck-gz"><span class="wx-@y.StemPhase">@y.Stem</span><span class="wx-@y.BranchPhase">@y.Branch</span></span>
+                        <small class="luck-god">@y.StemGodShort@y.BranchGodShort</small>
+                        <small class="annual-age">@(y.Age)岁</small>
                     </button>
                 }
             </div>

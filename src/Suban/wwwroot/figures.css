@@ -61,6 +61,15 @@
   line-height: 1.5;
   text-align: start;
 }
+.case.is-derived {
+  margin-block: 0.75rem 1.75rem;
+  padding: 0.875rem 0.875rem 1rem;
+  border: 1px solid var(--paper-edge);
+  border-top: 1.5px solid var(--band-line);
+  border-radius: 6px;
+  background: var(--ground);
+  background: color-mix(in oklch, var(--ground) 38%, var(--paper));
+}
 
 .case-bar {
   display: flex;
@@ -70,8 +79,31 @@
   min-height: 2rem;
   margin-bottom: 0.625rem;
 }
-.case-bar:not(:has(button:not([hidden]))) { display: none; }
+.case-bar:not(:has(button:not([hidden]), .case-tag)) { display: none; }
+.case-tag {
+  margin-inline-end: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 0.8125rem/1.4 var(--sans);
+  color: var(--ink-2);
+  letter-spacing: 0.04em;
+}
+.case-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 400 0.6875rem/1.3 var(--sans);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
 .case-pure-btn {
+  flex: none;
   min-height: 2rem;
   padding: 0 0.625rem;
   border: 1px solid var(--paper-edge);
@@ -91,11 +123,47 @@
   color: var(--accent-text);
 }
 
+/* 多造合排切换条（水平滚动不折行撑高正文） */
+.case-switcher {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.375rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.125rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.case-sw-btn {
+  flex: none;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-height: 2rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 0.8125rem/1.4 var(--sans);
+  cursor: pointer;
+  transition: color 140ms var(--move), border-color 140ms var(--move), background-color 140ms var(--move);
+}
+@media (hover: hover) {
+  .case-sw-btn:not([aria-pressed="true"]):hover { color: var(--ink); border-color: var(--control-line); background: var(--hover); }
+}
+.case-sw-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .pillars {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 0.875rem;
+  gap: 0.75rem;
 }
 .case-natal {
   display: flex;
@@ -103,7 +171,7 @@
   border: 1px solid var(--band-line);
   border-radius: 4px;
   background: var(--paper);
-  flex: 0 1 26.5rem;
+  flex: 0 1 25rem;
   min-width: 0;
 }
 .pillar {
@@ -122,22 +190,28 @@
   background: color-mix(in oklch, var(--ground) 56%, var(--paper));
 }
 .pillar.added {
-  flex: 0 1 6.625rem;
+  flex: 0 1 6.25rem;
   min-width: 4.5rem;
   border: 1px dashed var(--control-line);
   border-radius: 4px;
   background: var(--paper);
 }
+.pillar.added-annual {
+  border-color: var(--ink-qing);
+  border-color: color-mix(in oklch, var(--ink-qing) 55%, var(--control-line));
+}
 
 .when {
   color: var(--ink-2);
   font-size: 0.75rem;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-align: center;
   margin-bottom: 0.25rem;
+  white-space: nowrap;
 }
 .pillar.is-day .when { color: var(--accent-text); font-weight: 600; }
-.pillar.added .when { color: var(--accent-text); font-weight: 600; }
+.pillar.added-luck .when { color: var(--accent-text); font-weight: 600; }
+.pillar.added-annual .when { color: var(--ink-qing); font-weight: 600; }
 
 .pillar button {
   display: grid;
@@ -155,7 +229,8 @@
   font: 600 2.0625rem/1.15 var(--serif);
   transition: color 160ms var(--move);
 }
-.pillar button:disabled, .luck button:disabled, .tie-chip:disabled { opacity: 1; }
+.pillar button:disabled, .luck button:disabled, .annual button:disabled, .tie-chip:disabled { opacity: 1; }
+.annual-step:disabled { opacity: 0.36; cursor: default; }
 .pillar i {
   font: normal 400 0.78125rem/1.3 var(--sans);
   min-height: 1.3em;
@@ -166,9 +241,9 @@
 
 /* 指针停在选中的字上时，底色和字色仍成对保留。 */
 @media (hover: hover) {
-  :is(.pillar, .luck) button:enabled:not([aria-pressed="true"]):hover { background: var(--hover); }
+  :is(.pillar, .luck, .annual-track) button:enabled:not([aria-pressed="true"]):hover { background: var(--hover); }
 }
-:is(.pillar, .luck) button:enabled:not([aria-pressed="true"]):active { background: var(--hover); }
+:is(.pillar, .luck, .annual-track) button:enabled:not([aria-pressed="true"]):active { background: var(--hover); }
 
 .pillar button.tied {
   border-color: var(--control-line);
@@ -284,47 +359,63 @@
 .tie-luck-mark {
   display: inline-grid;
   place-items: center;
-  width: 1.05rem;
+  min-width: 1.05rem;
   height: 1.05rem;
-  border-radius: 50%;
+  padding-inline: 0.1875rem;
+  border-radius: 999px;
   background: var(--mark-bg);
   color: var(--accent-text);
   font-size: 0.6875rem;
   line-height: 1;
+}
+.tie-luck-mark.is-annual {
+  background: var(--tint-qing);
+  color: var(--ink-qing);
 }
 .tie-chip[aria-pressed="true"] .tie-luck-mark {
   background: var(--paper);
   color: var(--accent);
 }
 
-/* 大运条 */
-.luck {
+/* 大运条组（原书单轨，或性别未知时的男命、女命并列双轨） */
+.luck-group {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
+  gap: 0.625rem;
   margin-top: 0.875rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--paper-edge);
 }
-.luck .when { margin: 0; }
-.luck-track {
+.luck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3125rem;
+}
+.luck-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.luck .when, .annual .when { margin: 0; }
+.luck-track, .annual-track {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.25rem;
   max-width: 100%;
 }
-.luck button {
+.luck button, .annual-track button {
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 0.0625rem;
-  min-width: 3rem;
-  min-height: 3rem;
-  padding: 0.25rem 0.4375rem;
+  min-width: 2.875rem;
+  min-height: 2.875rem;
+  padding: 0.25rem 0.375rem;
   border: 1px solid transparent;
-  border-bottom: 2px solid transparent;
   border-radius: 6px;
   background: none;
   cursor: pointer;
@@ -348,6 +439,71 @@
 .luck button[aria-pressed="true"] .luck-gz span,
 .luck button[aria-pressed="true"] .luck-god { color: inherit; }
 
+/* 流年条（全命例自动推算，十年一组可翻页，与所选大运自动联动） */
+.annual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3125rem;
+  margin-top: 0.6875rem;
+  padding-top: 0.6875rem;
+  border-top: 1px dashed var(--paper-edge);
+}
+.annual-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.annual-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.annual-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.annual-step {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--paper-edge);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 500 0.9375rem/1 var(--sans);
+  cursor: pointer;
+  transition: color 140ms var(--move), border-color 140ms var(--move), background-color 140ms var(--move);
+}
+@media (hover: hover) {
+  .annual-step:enabled:hover { color: var(--ink); border-color: var(--control-line); background: var(--hover); }
+}
+.annual-range {
+  min-width: 4.5rem;
+  text-align: center;
+  font: 500 0.75rem/1.3 var(--sans);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.annual-age {
+  font: 400 0.625rem/1.15 var(--sans);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.annual-track button[aria-pressed="true"] {
+  background: var(--ink-qing);
+  border-color: var(--ink-qing);
+  color: var(--paper);
+}
+.annual-track button[aria-pressed="true"] .luck-gz span,
+.annual-track button[aria-pressed="true"] .luck-god,
+.annual-track button[aria-pressed="true"] .annual-age { color: inherit; }
+
 .case .status {
   max-width: 34rem;
   min-height: 3em;
@@ -359,7 +515,13 @@
   text-wrap: balance;
 }
 
-/* 容器响应式收缩：适配窄屏手机、夹片侧抽屉与加运五柱同排 */
+/* 容器响应式收缩：适配窄屏手机、夹片侧抽屉与五/六柱同排 */
+@container (max-width: 34rem) {
+  .case.has-both-transits .pillars { flex-wrap: wrap; }
+  .case.has-both-transits .case-natal { flex: 1 1 100%; max-width: 25rem; }
+  .case.has-both-transits .pillar.added { flex: 0 1 7.5rem; min-width: 5.25rem; }
+}
+
 @container (max-width: 30rem) {
   .pillars { gap: 0.375rem; }
   .pillar { padding: 0.375rem 0.125rem 0.4375rem; }
@@ -369,13 +531,17 @@
   .canggan { gap: 0.0625rem 0.1875rem; font-size: 0.6875rem; }
   .nayin { font-size: 0.6875rem; }
   .pillar.added { min-width: 3.625rem; }
-  .case.has-luck-col .pillar .glyph { font-size: 1.5rem; }
-  .case.has-luck-col .pillar i { font-size: 0.6875rem; }
-  .case.has-luck-col .nayin { font-size: 0.625rem; letter-spacing: 0; }
+  .case.has-luck-col:not(.has-both-transits) .pillar .glyph,
+  .case.has-annual-col:not(.has-both-transits) .pillar .glyph { font-size: 1.5rem; }
+  .case.has-luck-col:not(.has-both-transits) .pillar i,
+  .case.has-annual-col:not(.has-both-transits) .pillar i { font-size: 0.6875rem; }
+  .case.has-luck-col:not(.has-both-transits) .nayin,
+  .case.has-annual-col:not(.has-both-transits) .nayin { font-size: 0.625rem; letter-spacing: 0; }
 }
 
 @media (max-width: 480px) {
-  .luck-track {
+  .case.is-derived { padding: 0.75rem 0.5625rem 0.875rem; }
+  .luck-track, .annual-track {
     flex-wrap: nowrap;
     justify-content: flex-start;
     overflow-x: auto;
@@ -383,12 +549,13 @@
     padding-bottom: 0.125rem;
     -webkit-overflow-scrolling: touch;
   }
-  .luck-track::-webkit-scrollbar { display: none; }
-  .luck button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0.1875rem 0.3125rem; }
+  .luck-track::-webkit-scrollbar, .annual-track::-webkit-scrollbar { display: none; }
+  .luck button, .annual-track button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0.1875rem 0.3125rem; }
   .pillar i { font-size: 0.72rem; }
   .pillar .glyph { font-size: 1.6875rem; }
+  .annual-step { width: 2.25rem; height: 2.25rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pillar, .pillar button, .pillar .glyph, .pillar i, .canggan, .nayin, .tie-chip, .luck button, .case-pure-btn { transition: none; }
+  .pillar, .pillar button, .pillar .glyph, .pillar i, .canggan, .nayin, .tie-chip, .luck button, .annual-track button, .annual-step, .case-pure-btn, .case-sw-btn { transition: none; }
 }

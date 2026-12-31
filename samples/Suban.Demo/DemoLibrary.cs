@@ -48,10 +48,14 @@ public sealed class DemoLibrary
 
 > 干支配合，五行生克。
 
-原注：以下为虚构教学命例，演示素版四柱排盘与大运交互。
+原注：以下为虚构教学命例，演示素版四柱排盘与大运、流年交互。
 
 甲子　丙寅　戊辰　庚申
 丁卯　戊辰　己巳　庚午　辛未　壬申
+
+原注：原书未标男女与大运的四柱，自动并列男命、女命推算大运与流年。
+
+辛未　辛卯　庚戌　壬午
 """;
         var vol = TextFormat.ReadVolume("02.md", md, notesInline: false);
         var blocks = vol.Blocks.ToList();

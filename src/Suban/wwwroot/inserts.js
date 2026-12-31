@@ -306,15 +306,17 @@ if (text && page && metaEl) {
 
       frontEl.replaceChildren();
       const clone = src.cloneNode(true);
+      clone.removeAttribute('id');
       delete clone.dataset.caseBound;
       clone.querySelector('.insert-pin-btn')?.remove();
       clone.classList.add('insert-case');
-      clone.classList.remove('is-lit', 'is-pure', 'has-luck-col');
-      const added = clone.querySelector('.added');
-      if (added) added.hidden = true;
-      clone.querySelectorAll('.luck button, .tie-chip, .case-pure-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      clone.classList.remove('is-lit', 'is-pure', 'has-luck-col', 'has-annual-col', 'has-both-transits', 'is-derived');
+      clone.querySelectorAll('.added').forEach(a => { a.hidden = true; });
+      clone.querySelectorAll('.luck button, .annual-track button, .tie-chip, .case-pure-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
       frontEl.append(clone);
       clone.dispatchEvent(new Event('dengxia:mount', { bubbles: true }));
+      const activeIdx = typeof src.__activeCaseEntry === 'function' ? src.__activeCaseEntry() : 0;
+      if (activeIdx > 0 && typeof clone.__switchCaseEntry === 'function') clone.__switchCaseEntry(activeIdx);
 
       // 背面：该命例的 variants.tsv 疑误校记（如有）或原段跳转
       backEl.replaceChildren();
