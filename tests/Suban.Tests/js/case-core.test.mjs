@@ -11,6 +11,9 @@ import {
   nayinName,
   computeLuck,
   computeAnnualDecade,
+  computeMonthly,
+  computeDailyXun,
+  DEFAULT_DAILY_XUNS,
   stemsJoin,
   branchesJoin,
   branchesClash,
@@ -139,4 +142,48 @@ test('六柱（四柱+大运+流年）与单流年五柱的刑冲合会与标记
   const dingRen = tSix.find((t) => t.label === '丁壬合木');
   assert.ok(dingRen);
   assert.equal(dingRen.fromLuck, true);
+});
+
+test('五虎遁流月、六旬六十甲子流日与八柱同排刑冲合会', () => {
+  // 丙年(2) 寅月起庚寅、丑月止辛丑；戊年(4) 寅月起甲寅
+  const mBing = computeMonthly(2, 6);
+  assert.equal(mBing.length, 12);
+  assert.equal(mBing[0].label, '正月');
+  assert.equal(mBing[0].text, '庚寅');
+  assert.equal(mBing[11].label, '腊月');
+  assert.equal(mBing[11].text, '辛丑');
+  assert.equal(computeMonthly(4, 6)[0].text, '甲寅');
+  assert.deepEqual(computeMonthly(10, 6), []);
+
+  // 六旬六十甲子
+  const all = [];
+  for (let x = 0; x < DEFAULT_DAILY_XUNS; x++) {
+    const xun = computeDailyXun(6, x);
+    assert.ok(xun);
+    assert.equal(xun.days.length, 10);
+    all.push(...xun.days);
+  }
+  assert.equal(all.length, 60);
+  assert.equal(all[0].text, '甲子');
+  assert.equal(all[59].text, '癸亥');
+  assert.equal(new Set(all.map((d) => d.text)).size, 60);
+  assert.equal(computeDailyXun(6, 6), null);
+
+  // 八柱（四柱 + 运 + 岁 + 流月 + 流日）刑冲合会与流月/流日独立引动标记
+  const natal = ['辛卯', '丁酉', '庚午', '丙子'].map((gz, i) => ({ ...p(gz), role: 'natal', name: ['年', '月', '日', '时'][i] }));
+  const eight = [
+    ...natal,
+    { ...p('甲午'), role: 'luck', name: '运' },
+    { ...p('丙辰'), role: 'annual', name: '岁' },
+    { ...p('庚寅'), role: 'month', name: '流月' },
+    { ...p('乙未'), role: 'day', name: '流日' },
+  ];
+  const ties = computeTies(eight);
+  const yiGeng = ties.find((t) => t.label === '乙庚合金');
+  assert.ok(yiGeng);
+  assert.equal(yiGeng.fromMonth, true);
+  assert.equal(yiGeng.fromDay, true);
+  assert.ok(describeTie(eight, yiGeng).includes('岁运并动'));
+  assert.ok(describeFocus(eight, 12, ties).startsWith('流月干庚属金'));
+  assert.ok(describeFocus(eight, 14, ties).startsWith('流日干乙属木'));
 });

@@ -8,9 +8,12 @@ export const PHASES = '木火土金水';
 export const TIES_REL = ['同类', '我生', '我克', '克我', '生我'];
 export const TEN_GODS = ['比肩', '劫财', '食神', '伤官', '偏财', '正财', '七杀', '正官', '偏印', '正印'];
 export const TEN_GOD_SHORT = ['比', '劫', '食', '伤', '才', '财', '杀', '官', '枭', '印'];
-export const PILLAR_NAMES = ['年', '月', '日', '时', '运', '岁'];
+export const PILLAR_NAMES = ['年', '月', '日', '时', '运', '岁', '流月', '流日'];
+export const MONTH_LABELS = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '冬月', '腊月'];
+export const XUN_LABELS = ['甲子旬', '甲戌旬', '甲申旬', '甲午旬', '甲辰旬', '甲寅旬'];
 export const DEFAULT_LUCK_STEPS = 8;
 export const DEFAULT_ANNUAL_DECADES = 8;
+export const DEFAULT_DAILY_XUNS = 6;
 
 const INVALID_U32 = 0xFFFFFFFF;
 const BRANCH_PHASES = [4, 2, 0, 0, 2, 1, 1, 2, 3, 3, 2, 4];
@@ -169,6 +172,73 @@ export function computeAnnualDecade(yearStem, yearBranch, dayStem, decadeIndex) 
   return { label: `${startAge}–${startAge + 9}岁`, years };
 }
 
+/** 依五虎遁实时推算某流年（天干 yearStem）的十二个流月（寅月至丑月）。 */
+export function computeMonthly(yearStem, dayStem) {
+  if (yearStem < 0 || yearStem >= 10 || dayStem < 0 || dayStem >= 10) return [];
+  const w = wasmCore();
+  const months = [];
+  for (let i = 0; i < 12; i++) {
+    let ord;
+    if (w?.monthly_jiazi) {
+      ord = w.monthly_jiazi(yearStem, i);
+      if (ord === INVALID_U32) return [];
+    } else {
+      ord = (yearStem * 12 + 2 + i) % 60;
+    }
+    const stem = ord % 10;
+    const branch = ord % 12;
+    const text = STEMS[stem] + BRANCHES[branch];
+    const stemGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, stem)];
+    const branchGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, hiddenStemsOf(branch)[0])];
+    months.push({
+      index: i,
+      label: MONTH_LABELS[i],
+      stem,
+      branch,
+      text,
+      stemPhase: stemPhase(stem),
+      branchPhase: branchPhase(branch),
+      stemGodShort,
+      branchGodShort,
+      nayin: nayinName(stem, branch),
+    });
+  }
+  return months;
+}
+
+/** 按六旬实时推算第 xunIdx（0..5）旬的十个流日（甲子旬至甲寅旬，合六十甲子）。 */
+export function computeDailyXun(dayStem, xunIdx) {
+  if (dayStem < 0 || dayStem >= 10 || xunIdx < 0 || xunIdx >= DEFAULT_DAILY_XUNS) return null;
+  const w = wasmCore();
+  const days = [];
+  for (let i = 0; i < 10; i++) {
+    let ord;
+    if (w?.day_jiazi) {
+      ord = w.day_jiazi(xunIdx, i);
+      if (ord === INVALID_U32) return null;
+    } else {
+      ord = xunIdx * 10 + i;
+    }
+    const stem = ord % 10;
+    const branch = ord % 12;
+    const text = STEMS[stem] + BRANCHES[branch];
+    const stemGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, stem)];
+    const branchGodShort = TEN_GOD_SHORT[tenGodIndex(dayStem, hiddenStemsOf(branch)[0])];
+    days.push({
+      jiazi: ord,
+      stem,
+      branch,
+      text,
+      stemPhase: stemPhase(stem),
+      branchPhase: branchPhase(branch),
+      stemGodShort,
+      branchGodShort,
+      nayin: nayinName(stem, branch),
+    });
+  }
+  return { index: xunIdx, label: XUN_LABELS[xunIdx], days };
+}
+
 export function stemsJoin(a, b) {
   if (a < 0 || b < 0 || a >= 10 || b >= 10) return false;
   const w = wasmCore();
@@ -224,28 +294,32 @@ export function relatePair(a, b) {
 function pillarRole(pillar, idx) {
   if (pillar.role) return pillar.role;
   if (idx < 4) return 'natal';
-  return idx === 4 ? 'luck' : 'annual';
+  return ['luck', 'annual', 'month', 'day'][idx - 4] || 'day';
 }
 
 function pillarName(pillar, idx) {
   if (pillar.name) return pillar.name;
-  return PILLAR_NAMES[idx] || (pillarRole(pillar, idx) === 'annual' ? '岁' : '运');
+  return PILLAR_NAMES[idx] || ({ luck: '运', annual: '岁', month: '流月', day: '流日' })[pillarRole(pillar, idx)] || '运';
 }
 
 function transitFlags(pillars, mask) {
   let fromLuck = false;
   let fromAnnual = false;
+  let fromMonth = false;
+  let fromDay = false;
   for (let p = 0; p < pillars.length; p++) {
     const bits = (1 << (p * 2)) | (1 << (p * 2 + 1));
     if ((mask & bits) === 0) continue;
     const role = pillarRole(pillars[p], p);
     if (role === 'luck') fromLuck = true;
     else if (role === 'annual') fromAnnual = true;
+    else if (role === 'month') fromMonth = true;
+    else if (role === 'day') fromDay = true;
   }
-  return { fromLuck, fromAnnual };
+  return { fromLuck, fromAnnual, fromMonth, fromDay };
 }
 
-/** 计算给定若干柱（4 柱原局，或 5–6 柱含大运/流年）的全部刑冲合会关系。 */
+/** 计算给定若干柱（4 柱原局，或 5–8 柱含大运/流年/流月/流日）的全部刑冲合会关系。 */
 export function computeTies(pillars) {
   const stems = pillars.map((p) => p.stem);
   const branches = pillars.map((p) => p.branch);
@@ -259,8 +333,10 @@ export function computeTies(pillars) {
       prev.mask |= mask;
       prev.fromLuck = prev.fromLuck || flags.fromLuck;
       prev.fromAnnual = prev.fromAnnual || flags.fromAnnual;
+      prev.fromMonth = prev.fromMonth || flags.fromMonth;
+      prev.fromDay = prev.fromDay || flags.fromDay;
     } else {
-      found.push({ kind, label, mask, detail, fromLuck: flags.fromLuck, fromAnnual: flags.fromAnnual });
+      found.push({ kind, label, mask, detail, ...flags });
     }
   };
 
@@ -355,7 +431,7 @@ export function computeTies(pillars) {
       if (lb.length === 3 && lb[2] === '刑' && three.includes(lb[0]) && three.includes(lb[1])) found.splice(i, 1);
     }
     const flags = transitFlags(pillars, unionMask);
-    found.push({ kind: 'punish', label: `${three}三刑`, mask: unionMask, detail: `${three}三刑俱全。`, fromLuck: flags.fromLuck, fromAnnual: flags.fromAnnual });
+    found.push({ kind: 'punish', label: `${three}三刑`, mask: unionMask, detail: `${three}三刑俱全。`, ...flags });
   }
 
   // 地支六害
@@ -427,12 +503,17 @@ export function describeTie(pillars, tie) {
     const ch = isStem ? STEMS[p.stem] : BRANCHES[p.branch];
     spots.push(`${pillarName(p, pIdx)}${isStem ? '干' : '支'}${ch}`);
   }
-  const transitNote = tie.fromLuck && tie.fromAnnual
+  const transitCount = Number(Boolean(tie.fromLuck)) + Number(Boolean(tie.fromAnnual)) + Number(Boolean(tie.fromMonth)) + Number(Boolean(tie.fromDay));
+  const transitNote = transitCount >= 2
     ? '（岁运并动）'
-    : tie.fromAnnual
-      ? '（流年引动）'
-      : tie.fromLuck
-        ? '（岁运引动）'
-        : '';
+    : tie.fromDay
+      ? '（流日引动）'
+      : tie.fromMonth
+        ? '（流月引动）'
+        : tie.fromAnnual
+          ? '（流年引动）'
+          : tie.fromLuck
+            ? '（岁运引动）'
+            : '';
   return `${tie.label}${transitNote}：${spots.join('与')}。${tie.detail}`;
 }

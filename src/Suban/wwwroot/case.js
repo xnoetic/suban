@@ -1,6 +1,6 @@
 // 八字命例交互排盘（素版公共组件）。
-// 原局四柱框内定盘，支持自动大运（性别未注明时男女并排）、推算流年（十年切换与大运联动）、
-// 四/五/六柱同排 FLIP 动效、刑冲合会关系签聚焦、素盘切换、多造合排切换与正文命例锚点联动。
+// 原局四柱框内定盘，支持自动大运（性别未注明时男女并排）、代码实时推算流年/流月（五虎遁）/流日（六旬）、
+// 跨十年选流年时大运自动修正、四至八柱同排 FLIP 动效、刑冲合会关系签聚焦、素盘切换、多造合排切换与正文命例锚点联动。
 import {
   STEMS,
   BRANCHES,
@@ -8,6 +8,7 @@ import {
   TEN_GODS,
   TEN_GOD_SHORT,
   DEFAULT_ANNUAL_DECADES,
+  DEFAULT_DAILY_XUNS,
   parseGlyph,
   stemPhase,
   branchPhase,
@@ -16,6 +17,8 @@ import {
   nayinName,
   computeLuck,
   computeAnnualDecade,
+  computeMonthly,
+  computeDailyXun,
   relatePair,
   computeTies,
   describeFocus,
@@ -53,6 +56,7 @@ function glide(els, before, duration = 260) {
 
 function flyIn(el, srcPos) {
   if (!el || !srcPos || reducedMotion() || typeof el.animate !== 'function') return;
+  el.getAnimations?.().forEach((a) => a.cancel());
   const r = el.getBoundingClientRect();
   const dx = srcPos.x - (r.left + r.width / 2);
   const dy = srcPos.y - (r.top + r.height / 2);
@@ -147,6 +151,57 @@ function makeAnnualButton(y, isSelected) {
   return btn;
 }
 
+function makeMonthButton(m, isSelected) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-pressed', String(isSelected));
+  btn.dataset.month = m.text;
+  btn.dataset.monthIdx = String(m.index);
+  btn.dataset.monthLabel = m.label;
+  const gz = document.createElement('span');
+  gz.className = 'luck-gz';
+  const sp = document.createElement('span');
+  sp.className = `wx-${m.stemPhase}`;
+  sp.textContent = STEMS[m.stem];
+  const bp = document.createElement('span');
+  bp.className = `wx-${m.branchPhase}`;
+  bp.textContent = BRANCHES[m.branch];
+  gz.append(sp, bp);
+  const god = document.createElement('small');
+  god.className = 'luck-god';
+  god.textContent = `${m.stemGodShort}${m.branchGodShort}`;
+  const lbl = document.createElement('small');
+  lbl.className = 'annual-age';
+  lbl.textContent = m.label;
+  btn.append(gz, god, lbl);
+  return btn;
+}
+
+function makeDayButton(d, isSelected) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-pressed', String(isSelected));
+  btn.dataset.day = d.text;
+  btn.dataset.jiazi = String(d.jiazi);
+  const gz = document.createElement('span');
+  gz.className = 'luck-gz';
+  const sp = document.createElement('span');
+  sp.className = `wx-${d.stemPhase}`;
+  sp.textContent = STEMS[d.stem];
+  const bp = document.createElement('span');
+  bp.className = `wx-${d.branchPhase}`;
+  bp.textContent = BRANCHES[d.branch];
+  gz.append(sp, bp);
+  const god = document.createElement('small');
+  god.className = 'luck-god';
+  god.textContent = `${d.stemGodShort}${d.branchGodShort}`;
+  const seq = document.createElement('small');
+  seq.className = 'annual-age';
+  seq.textContent = `${d.jiazi + 1}`;
+  btn.append(gz, god, seq);
+  return btn;
+}
+
 export function bindCase(el) {
   if (!el || el.dataset.caseBound === '1') return;
   el.dataset.caseBound = '1';
@@ -154,17 +209,27 @@ export function bindCase(el) {
   const natalWrap = el.querySelector('.case-natal');
   const luckCol = el.querySelector('.pillar.added[data-slot="luck"]') || el.querySelector('.pillar.added');
   const annualCol = el.querySelector('.pillar.added[data-slot="annual"]');
+  const monthCol = el.querySelector('.pillar.added[data-slot="month"]');
+  const dayCol = el.querySelector('.pillar.added[data-slot="day"]');
   const natalPillarsEl = [...el.querySelectorAll('.case-natal .pillar')];
   const natalButtons = [...el.querySelectorAll('.case-natal .pillar button[data-kind]')];
   const luckColButtons = luckCol ? [...luckCol.querySelectorAll('button[data-kind]')] : [];
   const annualColButtons = annualCol ? [...annualCol.querySelectorAll('button[data-kind]')] : [];
-  const allPillarButtons = [...natalButtons, ...luckColButtons, ...annualColButtons];
+  const monthColButtons = monthCol ? [...monthCol.querySelectorAll('button[data-kind]')] : [];
+  const dayColButtons = dayCol ? [...dayCol.querySelectorAll('button[data-kind]')] : [];
+  const allPillarButtons = [...natalButtons, ...luckColButtons, ...annualColButtons, ...monthColButtons, ...dayColButtons];
   const tiesWrap = el.querySelector('.case-ties');
   const luckGroup = el.querySelector('.luck-group');
   const annualWrap = el.querySelector('.annual');
   const annualRangeEl = annualWrap?.querySelector('.annual-range');
   const annualTrackEl = annualWrap?.querySelector('.annual-track');
   const annualStepBtns = annualWrap ? [...annualWrap.querySelectorAll('.annual-step')] : [];
+  const monthlyWrap = el.querySelector('.monthly');
+  const monthlyTrackEl = monthlyWrap?.querySelector('.monthly-track');
+  const dailyWrap = el.querySelector('.daily');
+  const dailyRangeEl = dailyWrap?.querySelector('.daily-range');
+  const dailyTrackEl = dailyWrap?.querySelector('.daily-track');
+  const dailyStepBtns = dailyWrap ? [...dailyWrap.querySelectorAll('.daily-step')] : [];
   const statusEl = el.querySelector('.status');
   const pureBtn = el.querySelector('.case-pure-btn');
   const furtherLink = el.querySelector('.further a');
@@ -189,8 +254,12 @@ export function bindCase(el) {
   let natalPillars = [];
   let dayStem = 0;
   let activeLuck = null;   // { stem, branch, text, track, step } | null
+  let preferredTrack = null; // 用户明确选过的大运轨道（超出原书大运步数暂停显示后再翻回可自动恢复）
   let activeAnnual = null; // { stem, branch, text, age } | null
+  let activeMonth = null;  // { stem, branch, text, index, label } | null
+  let activeDay = null;    // { stem, branch, text, jiazi } | null
   let currentDecade = 0;
+  let currentXun = 0;
   let activeEntryIdx = 0;
   let focusBtn = natalButtons[4];
   let activeTieLabel = null;
@@ -224,6 +293,8 @@ export function bindCase(el) {
     const list = [...natalPillars];
     if (activeLuck) list.push({ stem: activeLuck.stem, branch: activeLuck.branch, role: 'luck', name: '运' });
     if (activeAnnual) list.push({ stem: activeAnnual.stem, branch: activeAnnual.branch, role: 'annual', name: '岁' });
+    if (activeMonth) list.push({ stem: activeMonth.stem, branch: activeMonth.branch, role: 'month', name: '流月' });
+    if (activeDay) list.push({ stem: activeDay.stem, branch: activeDay.branch, role: 'day', name: '流日' });
     return list;
   };
 
@@ -231,13 +302,19 @@ export function bindCase(el) {
     const list = [...natalButtons];
     if (activeLuck && luckColButtons.length === 2) list.push(...luckColButtons);
     if (activeAnnual && annualColButtons.length === 2) list.push(...annualColButtons);
+    if (activeMonth && monthColButtons.length === 2) list.push(...monthColButtons);
+    if (activeDay && dayColButtons.length === 2) list.push(...dayColButtons);
     return list;
   };
 
   function syncTransitClasses() {
+    const count = Number(Boolean(activeLuck)) + Number(Boolean(activeAnnual)) + Number(Boolean(activeMonth)) + Number(Boolean(activeDay));
     el.classList.toggle('has-luck-col', Boolean(activeLuck));
     el.classList.toggle('has-annual-col', Boolean(activeAnnual));
-    el.classList.toggle('has-both-transits', Boolean(activeLuck && activeAnnual));
+    el.classList.toggle('has-month-col', Boolean(activeMonth));
+    el.classList.toggle('has-day-col', Boolean(activeDay));
+    el.classList.toggle('has-both-transits', count >= 2);
+    el.classList.toggle('has-many-transits', count >= 3);
   }
 
   function renderTies(pillars, ties) {
@@ -251,16 +328,29 @@ export function bindCase(el) {
     for (const tie of ties) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const isTransit = tie.fromLuck || tie.fromAnnual;
+      const transitCount = Number(Boolean(tie.fromLuck)) + Number(Boolean(tie.fromAnnual)) + Number(Boolean(tie.fromMonth)) + Number(Boolean(tie.fromDay));
+      const isTransit = transitCount > 0;
       btn.className = `tie-chip tie-${tie.kind}${isTransit ? ' is-luck' : ''}`;
       btn.setAttribute('aria-pressed', String(activeTieLabel === tie.label));
       btn.textContent = tie.label;
       if (isTransit) {
         const tag = document.createElement('span');
         tag.className = 'tie-luck-mark';
-        tag.textContent = tie.fromLuck && tie.fromAnnual ? '岁运' : tie.fromAnnual ? '岁' : '运';
-        if (tie.fromLuck && tie.fromAnnual) tag.classList.add('is-both');
-        else if (tie.fromAnnual) tag.classList.add('is-annual');
+        if (transitCount >= 2) {
+          tag.textContent = '岁运';
+          tag.classList.add('is-both');
+        } else if (tie.fromDay) {
+          tag.textContent = '日';
+          tag.classList.add('is-day');
+        } else if (tie.fromMonth) {
+          tag.textContent = '月';
+          tag.classList.add('is-month');
+        } else if (tie.fromAnnual) {
+          tag.textContent = '岁';
+          tag.classList.add('is-annual');
+        } else {
+          tag.textContent = '运';
+        }
         btn.append(tag);
       }
       btn.addEventListener('click', () => {
@@ -383,46 +473,135 @@ export function bindCase(el) {
     return [...el.querySelectorAll('.luck button[data-luck]')];
   }
 
-  function selectLuck(btn) {
-    const opening = btn.getAttribute('aria-pressed') !== 'true';
+  function fillTransitCol(col, title, s, b) {
+    if (!col) return;
+    const whenEl = col.querySelector('.when');
+    if (whenEl) whenEl.textContent = title;
+    const sBtn = col.querySelector('button[data-kind="stem"]');
+    const bBtn = col.querySelector('button[data-kind="branch"]');
+    const cgEl = col.querySelector('.canggan');
+    const nyEl = col.querySelector('.nayin');
+    if (sBtn) setGlyphVisual(sBtn, STEMS[s], stemPhase(s), TEN_GODS[tenGodIndex(dayStem, s)]);
+    if (bBtn) setGlyphVisual(bBtn, BRANCHES[b], branchPhase(b), TEN_GODS[tenGodIndex(dayStem, hiddenStemsOf(b)[0])]);
+    fillHiddenStems(cgEl, b, dayStem);
+    if (nyEl) nyEl.textContent = nayinName(s, b);
+    col.hidden = false;
+  }
+
+  function applyLuckButton(btn) {
     const raw = (btn.dataset.luck || btn.textContent || '').trim();
     const s = STEMS.indexOf(raw[0] || '');
     const b = BRANCHES.indexOf(raw[1] || '');
-    if (opening && (s < 0 || b < 0)) return;
+    if (s < 0 || b < 0) return false;
+    for (const x of allLuckButtons()) x.setAttribute('aria-pressed', String(x === btn));
+    const track = btn.dataset.track || 'book';
+    const step = Number(btn.dataset.step);
+    preferredTrack = track;
+    activeLuck = { stem: s, branch: b, text: raw.slice(0, 2), track, step: Number.isFinite(step) ? step : -1 };
+    const hasDual = el.querySelectorAll('.luck[data-track-kind="male"], .luck[data-track-kind="female"]').length >= 2;
+    fillTransitCol(luckCol, hasDual ? (track === 'female' ? '女运' : '男运') : '运', s, b);
+    return true;
+  }
 
-    const movers = natalWrap ? [natalWrap] : natalPillarsEl;
-    if (annualCol && !annualCol.hidden) movers.push(annualCol);
+  function clearLuck(clearTrackPref) {
+    for (const x of allLuckButtons()) x.setAttribute('aria-pressed', 'false');
+    activeLuck = null;
+    if (clearTrackPref) preferredTrack = null;
+    if (luckCol) luckCol.hidden = true;
+    if (luckColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+  }
+
+  function clearDay() {
+    activeDay = null;
+    if (dayCol) dayCol.hidden = true;
+    if (dayColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+    if (dailyTrackEl) {
+      for (const x of dailyTrackEl.querySelectorAll('button[data-day]')) x.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  function clearMonthAndDay() {
+    activeMonth = null;
+    if (monthCol) monthCol.hidden = true;
+    if (monthColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+    if (monthlyTrackEl) {
+      for (const x of monthlyTrackEl.querySelectorAll('button[data-month]')) x.setAttribute('aria-pressed', 'false');
+    }
+    clearDay();
+    if (dailyWrap) dailyWrap.hidden = true;
+  }
+
+  function renderMonthly(yearStem) {
+    if (!monthlyWrap || !monthlyTrackEl) return;
+    const months = computeMonthly(yearStem, dayStem);
+    if (!months.length) {
+      monthlyWrap.hidden = true;
+      return;
+    }
+    monthlyWrap.hidden = false;
+    monthlyTrackEl.replaceChildren();
+    for (const m of months) {
+      const selected = Boolean(activeMonth && activeMonth.index === m.index && activeMonth.text === m.text);
+      const btn = makeMonthButton(m, selected);
+      btn.addEventListener('click', () => selectMonth(btn));
+      monthlyTrackEl.append(btn);
+    }
+  }
+
+  function renderDailyXun(xunIdx) {
+    if (!dailyWrap || !dailyTrackEl) return;
+    currentXun = Math.max(0, Math.min(DEFAULT_DAILY_XUNS - 1, xunIdx));
+    dailyWrap.dataset.xun = String(currentXun);
+    const xun = computeDailyXun(dayStem, currentXun);
+    if (!xun) {
+      dailyWrap.hidden = true;
+      return;
+    }
+    dailyWrap.hidden = false;
+    if (dailyRangeEl) dailyRangeEl.textContent = xun.label;
+    for (const stepBtn of dailyStepBtns) {
+      const dir = Number(stepBtn.dataset.dir);
+      stepBtn.disabled = dir < 0 ? currentXun <= 0 : currentXun >= DEFAULT_DAILY_XUNS - 1;
+    }
+    dailyTrackEl.replaceChildren();
+    for (const d of xun.days) {
+      const selected = Boolean(activeDay && activeDay.jiazi === d.jiazi);
+      const btn = makeDayButton(d, selected);
+      btn.addEventListener('click', () => selectDay(btn));
+      dailyTrackEl.append(btn);
+    }
+  }
+
+  function transitMovers(exclude) {
+    const list = natalWrap ? [natalWrap] : [...natalPillarsEl];
+    for (const col of [luckCol, annualCol, monthCol, dayCol]) {
+      if (col && col !== exclude && !col.hidden) list.push(col);
+    }
+    return list;
+  }
+
+  function selectLuck(btn) {
+    const opening = btn.getAttribute('aria-pressed') !== 'true';
+    const movers = transitMovers(luckCol);
     const before = snapPositions(movers);
     const srcPos = opening ? snapPositions([btn])[0] : null;
 
-    for (const x of allLuckButtons()) x.setAttribute('aria-pressed', String(x === btn && opening));
-
     if (opening) {
-      const track = btn.dataset.track || 'book';
-      const step = Number(btn.dataset.step);
-      activeLuck = { stem: s, branch: b, text: raw.slice(0, 2), track, step: Number.isFinite(step) ? step : -1 };
-      if (luckCol) {
-        const whenEl = luckCol.querySelector('.when');
-        const hasDual = el.querySelectorAll('.luck[data-track-kind="male"], .luck[data-track-kind="female"]').length >= 2;
-        if (whenEl) whenEl.textContent = hasDual ? (track === 'female' ? '女运' : '男运') : '运';
-        const sBtn = luckCol.querySelector('button[data-kind="stem"]');
-        const bBtn = luckCol.querySelector('button[data-kind="branch"]');
-        const cgEl = luckCol.querySelector('.canggan');
-        const nyEl = luckCol.querySelector('.nayin');
-        if (sBtn) setGlyphVisual(sBtn, STEMS[s], stemPhase(s), TEN_GODS[tenGodIndex(dayStem, s)]);
-        if (bBtn) setGlyphVisual(bBtn, BRANCHES[b], branchPhase(b), TEN_GODS[tenGodIndex(dayStem, hiddenStemsOf(b)[0])]);
-        fillHiddenStems(cgEl, b, dayStem);
-        if (nyEl) nyEl.textContent = nayinName(s, b);
-        luckCol.hidden = false;
-      }
-      // 选第 k 步大运时自动把流年视图切到对应十年，便于顺手点选该运流年
+      if (!applyLuckButton(btn)) return;
+      const step = activeLuck.step;
+      // 选第 k 步大运时自动把流年视图切到对应十年，若原已选的流年不属于该步大运则一并收起避免错配
       if (Number.isInteger(step) && step >= 0 && step < DEFAULT_ANNUAL_DECADES) {
+        if (activeAnnual && Math.floor((activeAnnual.age - 1) / 10) !== step) {
+          activeAnnual = null;
+          if (annualCol) annualCol.hidden = true;
+          if (annualColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+          clearMonthAndDay();
+          if (monthlyWrap) monthlyWrap.hidden = true;
+        }
         renderAnnualDecade(step);
       }
     } else {
-      activeLuck = null;
-      if (luckCol) luckCol.hidden = true;
-      if (luckColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+      clearLuck(true);
     }
 
     syncTransitClasses();
@@ -439,8 +618,7 @@ export function bindCase(el) {
     const b = BRANCHES.indexOf(raw[1] || '');
     if (opening && (s < 0 || b < 0)) return;
 
-    const movers = natalWrap ? [natalWrap] : natalPillarsEl;
-    if (luckCol && !luckCol.hidden) movers.push(luckCol);
+    const movers = transitMovers(annualCol);
     const before = snapPositions(movers);
     const srcPos = opening ? snapPositions([btn])[0] : null;
 
@@ -452,29 +630,99 @@ export function bindCase(el) {
 
     if (opening) {
       activeAnnual = { stem: s, branch: b, text: raw.slice(0, 2), age: Number.isFinite(age) ? age : 0 };
-      if (annualCol) {
-        const whenEl = annualCol.querySelector('.when');
-        if (whenEl) whenEl.textContent = activeAnnual.age > 0 ? `岁 · ${activeAnnual.age}岁` : '岁';
-        const sBtn = annualCol.querySelector('button[data-kind="stem"]');
-        const bBtn = annualCol.querySelector('button[data-kind="branch"]');
-        const cgEl = annualCol.querySelector('.canggan');
-        const nyEl = annualCol.querySelector('.nayin');
-        if (sBtn) setGlyphVisual(sBtn, STEMS[s], stemPhase(s), TEN_GODS[tenGodIndex(dayStem, s)]);
-        if (bBtn) setGlyphVisual(bBtn, BRANCHES[b], branchPhase(b), TEN_GODS[tenGodIndex(dayStem, hiddenStemsOf(b)[0])]);
-        fillHiddenStems(cgEl, b, dayStem);
-        if (nyEl) nyEl.textContent = nayinName(s, b);
-        annualCol.hidden = false;
+      fillTransitCol(annualCol, activeAnnual.age > 0 ? `岁 · ${activeAnnual.age}岁` : '岁', s, b);
+      // 跨十年选流年时，若已选定大运（或记忆了轨道），大运自动修正为该流年所属步序；超出原书步数则撤去错配大运。
+      const targetDecade = activeAnnual.age > 0 ? Math.floor((activeAnnual.age - 1) / 10) : currentDecade;
+      const trackKind = activeLuck?.track || preferredTrack;
+      if (trackKind) {
+        const trackBtns = [...el.querySelectorAll(`.luck[data-track-kind="${trackKind}"] button[data-luck]`)];
+        if (targetDecade >= 0 && targetDecade < trackBtns.length) {
+          if (!activeLuck || activeLuck.step !== targetDecade || activeLuck.track !== trackKind) {
+            applyLuckButton(trackBtns[targetDecade]);
+          }
+        } else {
+          clearLuck(false);
+        }
       }
+      clearMonthAndDay();
+      renderMonthly(s);
     } else {
       activeAnnual = null;
       if (annualCol) annualCol.hidden = true;
       if (annualColButtons.includes(focusBtn)) focusBtn = natalButtons[4];
+      clearMonthAndDay();
+      if (monthlyWrap) monthlyWrap.hidden = true;
     }
 
     syncTransitClasses();
     render();
     glide(movers, before, 260);
     if (opening) flyIn(annualCol, srcPos);
+  }
+
+  function selectMonth(btn) {
+    const opening = btn.getAttribute('aria-pressed') !== 'true';
+    const raw = (btn.dataset.month || btn.textContent || '').trim();
+    const index = Number(btn.dataset.monthIdx);
+    const label = btn.dataset.monthLabel || '';
+    const s = STEMS.indexOf(raw[0] || '');
+    const b = BRANCHES.indexOf(raw[1] || '');
+    if (opening && (s < 0 || b < 0)) return;
+
+    const movers = transitMovers(monthCol);
+    const before = snapPositions(movers);
+    const srcPos = opening ? snapPositions([btn])[0] : null;
+
+    if (monthlyTrackEl) {
+      for (const x of monthlyTrackEl.querySelectorAll('button[data-month]')) {
+        x.setAttribute('aria-pressed', String(x === btn && opening));
+      }
+    }
+
+    if (opening) {
+      activeMonth = { stem: s, branch: b, text: raw.slice(0, 2), index: Number.isFinite(index) ? index : 0, label };
+      fillTransitCol(monthCol, label ? `月 · ${label}` : '流月', s, b);
+      clearDay();
+      renderDailyXun(0);
+    } else {
+      clearMonthAndDay();
+    }
+
+    syncTransitClasses();
+    render();
+    glide(movers, before, 260);
+    if (opening) flyIn(monthCol, srcPos);
+  }
+
+  function selectDay(btn) {
+    const opening = btn.getAttribute('aria-pressed') !== 'true';
+    const raw = (btn.dataset.day || btn.textContent || '').trim();
+    const jiazi = Number(btn.dataset.jiazi);
+    const s = STEMS.indexOf(raw[0] || '');
+    const b = BRANCHES.indexOf(raw[1] || '');
+    if (opening && (s < 0 || b < 0)) return;
+
+    const movers = transitMovers(dayCol);
+    const before = snapPositions(movers);
+    const srcPos = opening ? snapPositions([btn])[0] : null;
+
+    if (dailyTrackEl) {
+      for (const x of dailyTrackEl.querySelectorAll('button[data-day]')) {
+        x.setAttribute('aria-pressed', String(x === btn && opening));
+      }
+    }
+
+    if (opening) {
+      activeDay = { stem: s, branch: b, text: raw.slice(0, 2), jiazi: Number.isFinite(jiazi) ? jiazi : 0 };
+      fillTransitCol(dayCol, '流日', s, b);
+    } else {
+      clearDay();
+    }
+
+    syncTransitClasses();
+    render();
+    glide(movers, before, 260);
+    if (opening) flyIn(dayCol, srcPos);
   }
 
   function rebuildComputedLuck(gender) {
@@ -534,11 +782,19 @@ export function bindCase(el) {
     natalPillars = nextNatal;
     dayStem = natalPillars[2].stem;
     activeLuck = null;
+    preferredTrack = null;
     activeAnnual = null;
+    activeMonth = null;
+    activeDay = null;
+    currentXun = 0;
     activeTieLabel = null;
     focusBtn = natalButtons[4];
     if (luckCol) luckCol.hidden = true;
     if (annualCol) annualCol.hidden = true;
+    if (monthCol) monthCol.hidden = true;
+    if (dayCol) dayCol.hidden = true;
+    if (monthlyWrap) monthlyWrap.hidden = true;
+    if (dailyWrap) dailyWrap.hidden = true;
     syncTransitClasses();
 
     for (let i = 0; i < 4; i++) {
@@ -626,6 +882,14 @@ export function bindCase(el) {
     stepBtn.addEventListener('click', () => {
       const dir = Number(stepBtn.dataset.dir);
       renderAnnualDecade(currentDecade + dir);
+    });
+  }
+
+  for (const stepBtn of dailyStepBtns) {
+    stepBtn.disabled = Number(stepBtn.dataset.dir) < 0;
+    stepBtn.addEventListener('click', () => {
+      const dir = Number(stepBtn.dataset.dir);
+      renderDailyXun(currentXun + dir);
     });
   }
 

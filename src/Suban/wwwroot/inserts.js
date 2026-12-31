@@ -310,9 +310,9 @@ if (text && page && metaEl) {
       delete clone.dataset.caseBound;
       clone.querySelector('.insert-pin-btn')?.remove();
       clone.classList.add('insert-case');
-      clone.classList.remove('is-lit', 'is-pure', 'has-luck-col', 'has-annual-col', 'has-both-transits', 'is-derived');
-      clone.querySelectorAll('.added').forEach(a => { a.hidden = true; });
-      clone.querySelectorAll('.luck button, .annual-track button, .tie-chip, .case-pure-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      clone.classList.remove('is-lit', 'is-pure', 'has-luck-col', 'has-annual-col', 'has-month-col', 'has-day-col', 'has-both-transits', 'has-many-transits', 'is-derived');
+      clone.querySelectorAll('.added, .monthly, .daily').forEach(a => { a.hidden = true; });
+      clone.querySelectorAll('.luck button, .annual-track button, .monthly-track button, .daily-track button, .tie-chip, .case-pure-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
       frontEl.append(clone);
       clone.dispatchEvent(new Event('dengxia:mount', { bubbles: true }));
       const activeIdx = typeof src.__activeCaseEntry === 'function' ? src.__activeCaseEntry() : 0;

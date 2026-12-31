@@ -14,6 +14,13 @@ public static class CaseChart
 
     public const int DefaultLuckSteps = 8;
     public const int DefaultAnnualDecades = 8;
+    public const int DefaultDailyXuns = 6;
+
+    public static readonly string[] MonthLabels =
+        ["正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"];
+
+    public static readonly string[] XunLabels =
+        ["甲子旬", "甲戌旬", "甲申旬", "甲午旬", "甲辰旬", "甲寅旬"];
 
     public static readonly string[] TenGodNames =
         ["比肩", "劫财", "食神", "伤官", "偏财", "正财", "七杀", "正官", "偏印", "正印"];
@@ -107,6 +114,34 @@ public static class CaseChart
 
     /// <summary>一组十年流年（如「1–10岁」）。</summary>
     public sealed record AnnualDecade(string Label, IReadOnlyList<AnnualInfo> Years);
+
+    /// <summary>一个推算流月（依五虎遁自流年天干起寅月顺排十二节月）。</summary>
+    public sealed record MonthlyInfo(
+        int Index,
+        string Label,
+        string Text,
+        char Stem,
+        char Branch,
+        int StemPhase,
+        int BranchPhase,
+        string StemGodShort,
+        string BranchGodShort,
+        string Nayin);
+
+    /// <summary>一个推算流日（六十甲子按六旬顺排）。</summary>
+    public sealed record DailyInfo(
+        int Jiazi,
+        string Text,
+        char Stem,
+        char Branch,
+        int StemPhase,
+        int BranchPhase,
+        string StemGodShort,
+        string BranchGodShort,
+        string Nayin);
+
+    /// <summary>一旬十日推算流日（如「甲子旬」）。</summary>
+    public sealed record DailyXun(int Index, string Label, IReadOnlyList<DailyInfo> Days);
 
     /// <summary>原局干支间的一条刑冲合会关系。Mask 第 2*p 位为第 p 柱天干，第 2*p+1 位为第 p 柱地支。</summary>
     public sealed record TieInfo(string Kind, string Label, int Mask, string Detail);
@@ -215,6 +250,42 @@ public static class CaseChart
             if (ComputeAnnualDecade(yearStem, yearBranch, dayStem, d) is { } dec)
                 list.Add(dec);
         return list;
+    }
+
+    /// <summary>依五虎遁推算某流年（天干 <paramref name="yearStem"/>）的十二个流月（寅月至丑月）。</summary>
+    public static IReadOnlyList<MonthlyInfo> ComputeMonthly(int yearStem, int dayStem)
+    {
+        if (yearStem is < 0 or >= 10 || dayStem is < 0 or >= 10) return [];
+        var list = new List<MonthlyInfo>(12);
+        for (var i = 0; i < 12; i++)
+        {
+            var ord = (yearStem * 12 + 2 + i) % 60;
+            var s = ord % 10;
+            var b = ord % 12;
+            var text = $"{Stems[s]}{Branches[b]}";
+            var sGod = TenGodShort[TenGodIndex(dayStem, s)];
+            var bGod = TenGodShort[TenGodIndex(dayStem, BranchHiddenStems[b][0])];
+            list.Add(new(i, MonthLabels[i], text, Stems[s], Branches[b], StemPhase(s), BranchPhase(b), sGod, bGod, NayinOf(s, b)));
+        }
+        return list;
+    }
+
+    /// <summary>按六旬推算第 <paramref name="xunIndex"/>（0..5）旬的十个流日（甲子旬至甲寅旬，合六十甲子）。</summary>
+    public static DailyXun? ComputeDailyXun(int dayStem, int xunIndex)
+    {
+        if (dayStem is < 0 or >= 10 || xunIndex is < 0 or >= DefaultDailyXuns) return null;
+        var days = new List<DailyInfo>(10);
+        for (var i = 0; i < 10; i++)
+        {
+            var ord = xunIndex * 10 + i;
+            var s = ord % 10;
+            var b = ord % 12;
+            var text = $"{Stems[s]}{Branches[b]}";
+            var sGod = TenGodShort[TenGodIndex(dayStem, s)];
+            var bGod = TenGodShort[TenGodIndex(dayStem, BranchHiddenStems[b][0])];
+            days.Add(new(ord, text, Stems[s], Branches[b], StemPhase(s), BranchPhase(b), sGod, bGod, NayinOf(s, b)));
+        }
+        return new(xunIndex, XunLabels[xunIndex], days);
     }
 
     public static Analysis Analyze(Case model)

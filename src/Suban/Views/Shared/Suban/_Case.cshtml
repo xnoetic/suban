@@ -101,6 +101,20 @@
             <div class="canggan" aria-label="流年地支藏干"></div>
             <span class="nayin"></span>
         </div>
+        <div class="pillar added added-month" data-slot="month" hidden>
+            <span class="when">流月</span>
+            <button type="button" disabled data-kind="stem" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <button type="button" disabled data-kind="branch" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <div class="canggan" aria-label="流月地支藏干"></div>
+            <span class="nayin"></span>
+        </div>
+        <div class="pillar added added-day" data-slot="day" hidden>
+            <span class="when">流日</span>
+            <button type="button" disabled data-kind="stem" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <button type="button" disabled data-kind="branch" aria-pressed="false"><span class="glyph"></span><i></i></button>
+            <div class="canggan" aria-label="流日地支藏干"></div>
+            <span class="nayin"></span>
+        </div>
     </div>
     <div class="case-ties" role="group" aria-label="刑冲合会" hidden="@(chart.Ties.Count == 0)">
         @foreach (var tie in chart.Ties)
@@ -163,6 +177,29 @@
                     </button>
                 }
             </div>
+        </div>
+        <div class="monthly" role="group" aria-label="流月" hidden>
+            <div class="annual-head">
+                <div class="annual-title">
+                    <span class="when">流月</span>
+                    <span class="case-badge">推算 · 五虎遁</span>
+                </div>
+            </div>
+            <div class="monthly-track"></div>
+        </div>
+        <div class="daily" role="group" aria-label="流日" data-xun="0" hidden>
+            <div class="annual-head">
+                <div class="annual-title">
+                    <span class="when">流日</span>
+                    <span class="case-badge">推算 · 六旬</span>
+                </div>
+                <div class="annual-nav">
+                    <button type="button" disabled class="daily-step" data-dir="-1" aria-label="上一旬">‹</button>
+                    <span class="daily-range">甲子旬</span>
+                    <button type="button" disabled class="daily-step" data-dir="1" aria-label="下一旬">›</button>
+                </div>
+            </div>
+            <div class="daily-track"></div>
         </div>
     }
     <p class="status" aria-live="polite">@chart.DefaultStatus</p>

@@ -76,6 +76,36 @@ public sealed class CaseChartTests
     }
 
     [Fact]
+    public void ComputeMonthlyAndDailyXun_FollowFiveTigersAndSixtyJiazi()
+    {
+        // 五虎遁：丙年(2) 正月庚寅、腊月辛丑；甲年(0) 正月丙寅、腊月丁丑
+        var bingMonths = CaseChart.ComputeMonthly(2, 6);
+        Assert.Equal(12, bingMonths.Count);
+        Assert.Equal(("正月", "庚寅"), (bingMonths[0].Label, bingMonths[0].Text));
+        Assert.Equal(("二月", "辛卯"), (bingMonths[1].Label, bingMonths[1].Text));
+        Assert.Equal(("腊月", "辛丑"), (bingMonths[11].Label, bingMonths[11].Text));
+
+        var jiaMonths = CaseChart.ComputeMonthly(0, 6);
+        Assert.Equal(("正月", "丙寅"), (jiaMonths[0].Label, jiaMonths[0].Text));
+        Assert.Equal(("腊月", "丁丑"), (jiaMonths[11].Label, jiaMonths[11].Text));
+        Assert.Empty(CaseChart.ComputeMonthly(10, 0));
+
+        // 六旬六十甲子：6 旬 × 10 日覆盖甲子(0)至癸亥(59)
+        var allDays = Enumerable.Range(0, CaseChart.DefaultDailyXuns)
+            .Select(x => CaseChart.ComputeDailyXun(6, x)!)
+            .ToArray();
+        Assert.Equal(["甲子旬", "甲戌旬", "甲申旬", "甲午旬", "甲辰旬", "甲寅旬"], allDays.Select(x => x.Label).ToArray());
+        var flat = allDays.SelectMany(x => x.Days).ToArray();
+        Assert.Equal(60, flat.Length);
+        Assert.Equal("甲子", flat[0].Text);
+        Assert.Equal("癸酉", flat[9].Text);
+        Assert.Equal("甲戌", flat[10].Text);
+        Assert.Equal("癸亥", flat[59].Text);
+        Assert.Equal(60, flat.Select(d => d.Text).Distinct().Count());
+        Assert.Null(CaseChart.ComputeDailyXun(6, 6));
+    }
+
+    [Fact]
     public void Analyze_AutoComputesDualGenderLuckWhenGenderUnspecified()
     {
         // 《三命通会》时上正官：辛未 辛卯 庚戌 壬午（阴年辛，月柱辛卯）
