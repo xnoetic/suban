@@ -240,6 +240,8 @@ html[data-reader-chrome="open"] .chrome-toggle { opacity: 0; pointer-events: non
   hanging-punctuation: allow-end last;
   line-break: strict;
 }
+/* 系统宋体、楷体自己不收的相邻标点，由 punct.js 量过再收回半字 */
+sb-punct.tight { letter-spacing: -0.5em; }
 .text p {
   margin-bottom: 1.6em;
   white-space: pre-line;

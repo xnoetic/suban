@@ -111,6 +111,12 @@ public sealed class DemoLibrary
 ### 问题思考
 
 （1）说明上述公式中各物理量的单位。
+
+## 2·1·2 《山居杂记》「旧信」一则
+
+他把《山居杂记》，连同（夹在里面的「旧信」）：「都还给你。」一起推了过来。
+
+「真的？」「真的！」她接过书，（书页已经黄了，）翻到《春》《夏》两篇，低声说：“留着吧。”
 """;
         var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
         return new Book("modern-demo", "现代", "现代著作示例", "素版编", "总能量保持不变", "多级编号、栏目带、史料出处与 KaTeX 公式示例。", "示例文本")
@@ -357,7 +363,7 @@ And summer's lease hath all too short a date.
             Entries:
             [
                 new ParallelEntry([vol.Blocks[0].At], ["我怎能把你比作夏日？你比它更可爱，也更温婉："]),
-                new ParallelEntry([vol.Blocks[1].At], ["狂风会摇落五月的娇蕾，夏天的租期也未免太短。"]),
+                new ParallelEntry([vol.Blocks[1].At], ["狂风会摇落五月的娇蕾，夏天的租期也未免太短（不过一季）。"]),
             ]);
         vol = vol with { Parallel = [parallel] };
         return new Book("shakespeare", "外文诗", "莎士比亚十四行诗", "William Shakespeare", "summer's day", "英中 53:47 对照阅读示例。", "公有领域底本")

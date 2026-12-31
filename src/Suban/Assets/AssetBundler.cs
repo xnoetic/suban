@@ -128,7 +128,7 @@ public sealed partial class AssetBundler
         [
             "script.js",
             .. options.ReaderShellJs,
-            "read.js", "reader-chrome.js", "reader-prefs.js",
+            "punct.js", "read.js", "reader-chrome.js", "reader-prefs.js",
             "annotations.js", "enrichment.js", "math-render.js",
             .. options.ReaderBeforeMarksJs,
             "marks.js", "sidenotes.js", "parallel.js", "inserts.js", "case.js",

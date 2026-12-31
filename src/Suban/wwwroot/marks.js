@@ -170,7 +170,8 @@ function paint(fresh) {
     dot.dataset.ui = '1';
     dot.setAttribute('aria-label', '看这里的笔记');
     // 放在夹注、弹出注释或公式外面，藏在注里的旧笔记也能从手机上找到。
-    (last.closest('.inote, .fnref, .math, ruby') ?? last).after(dot);
+    const end = last.closest('sb-punct') ?? last;
+    (end.closest('.inote, .fnref, .math, ruby') ?? end).after(dot);
   }
   for (const [parts, kind] of [[asked, 'asked'], [cited, 'cited']]) {
     if (parts) wrap(parts, () => Object.assign(document.createElement('mark'), { className: kind }));
@@ -411,7 +412,7 @@ function pinAt(to, pin) {
   if (!block) return false;
   const { endContainer: node, endOffset } = last;
   let outer = null;
-  for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches('.inote, .vref, .xref, .text-link, ruby')) outer = el;
+  for (let el = node.parentElement; el && el !== block; el = el.parentElement) if (el.matches('sb-punct, .inote, .vref, .xref, .text-link, ruby')) outer = el;
   const mark = node.parentElement.closest('mark');
   if (outer) outer.after(pin);
   else if (mark && node === mark.lastChild && endOffset === node.length) mark.after(pin);
