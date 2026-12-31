@@ -208,7 +208,7 @@ if (document.body.classList.contains('reading') && site && bar) {
     }
   });
 
-  // 触屏端下滑淡化角钮与自动收起未锁定顶栏
+  // 触屏端下滑收走角钮，并自动收起未锁定顶栏
   let scrollQueued = false;
   addEventListener('scroll', () => {
     if (scrollQueued) return;

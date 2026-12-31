@@ -245,7 +245,7 @@ html:not([data-reader-chrome]) .par-head {
   justify-content: center;
   min-height: 2.125rem;
   padding: 0 0.5625rem;
-  border: 1px solid var(--paper-edge);
+  border: 1px solid var(--control-line);
   border-radius: 5px;
   background: transparent;
   color: var(--ink-2);
@@ -257,12 +257,11 @@ html:not([data-reader-chrome]) .par-head {
 .par-tool-btn[aria-pressed="true"] {
   color: var(--accent-text);
   border-color: var(--accent-text);
-  border-color: color-mix(in oklch, var(--accent-text) 48%, transparent);
   background: var(--mark-bg);
 }
 @media (hover: hover) {
-  .par-tool-btn:hover { color: var(--ink); border-color: var(--control-line); }
-  .par-tool-btn[aria-pressed="true"]:hover { color: var(--accent-text); }
+  .par-tool-btn:hover { color: var(--ink); border-color: var(--ink-2); }
+  .par-tool-btn[aria-pressed="true"]:hover { color: var(--accent-text); border-color: var(--accent-text); }
 }
 
 /* 手机端对照模式切换栏（桌面隐藏） */
@@ -684,7 +683,7 @@ html:not([data-reader-chrome]) .par-head {
     padding-inline: var(--edge);
     margin-bottom: 1.5rem;
   }
-  /* 沉浸顶栏开启时为右上角素圆唤出角钮（44px）留空，避免粘顶后遮压「单栏」按钮 */
+  /* 沉浸顶栏开启时为右上角素圆唤出角钮（44px）留空，避免粘顶后遮压最右边的按钮 */
   html[data-reader-chrome] .par-head {
     padding-inline-end: max(var(--edge), calc(3.625rem + env(safe-area-inset-right)));
   }

@@ -275,7 +275,6 @@ if (text && page && metaEl) {
             <div class="par-tools">
               <button type="button" class="par-tool-btn" data-par-act="swap" aria-pressed="${swapped}" title="左右栏互换">左右互换</button>
               <button type="button" class="par-tool-btn" data-par-act="mask" aria-pressed="${masked}" title="遮罩译文，悬停或点击揭示">遮罩译文</button>
-              <button type="button" class="par-tool-btn" data-par-act="exit" title="退出对照，回到单栏阅读">单栏</button>
             </div>
           </div>
         </div>
@@ -288,7 +287,6 @@ if (text && page && metaEl) {
           </div>
           <div class="par-tools">
             <button type="button" class="par-tool-btn" data-par-act="mask" aria-pressed="${masked}">遮罩</button>
-            <button type="button" class="par-tool-btn" data-par-act="exit">单栏</button>
           </div>
         </div>
       `;
@@ -321,8 +319,6 @@ if (text && page && metaEl) {
           masked = !masked;
           window.__dengxiaPrefs?.update({ parallelMask: masked });
           applyVisualVars();
-        } else if (act === 'exit') {
-          setParallel(false);
         }
       });
 

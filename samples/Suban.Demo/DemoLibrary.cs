@@ -74,7 +74,7 @@ public sealed class DemoLibrary
     private static Book BuildNovel()
     {
         var md = """
-# 红楼梦 第二十三回　西厢记妙词通戏语　牡丹亭艳曲警芳心
+# 红楼梦 前八十回・第二十三回　西厢记妙词通戏语　牡丹亭艳曲警芳心
 
 黛玉自那日见了宝玉之后，心下正自恍惚，行至梨香院墙角上，只听墙内笛韵悠扬，歌声婉转。
 
@@ -82,14 +82,30 @@ public sealed class DemoLibrary
 
 听了这两句，不觉心动神摇。欲知后事如何，且听下回分解。
 """;
-        var vol = TextFormat.ReadVolume("023.md", md, notesInline: false);
+        // 前后各放一回，供目录与上下回链接的长回目换行
+        var before = """
+# 红楼梦 前八十回・第二十二回　听曲文宝玉悟禅机　制灯谜贾政悲谶语
+
+且听下回分解。
+""";
+        var after = """
+# 红楼梦 前八十回・第二十四回　醉金刚轻财尚义侠　痴女儿遗帕惹相思
+
+且听下回分解。
+""";
+        Volume[] vols =
+        [
+            TextFormat.ReadVolume("022.md", before, notesInline: false),
+            TextFormat.ReadVolume("023.md", md, notesInline: false),
+            TextFormat.ReadVolume("024.md", after, notesInline: false),
+        ];
         return new Book("hongloumeng", "小说", "红楼梦", "清 曹雪芹", "姹紫嫣红开遍", "章回小说回目、嵌诗与回末收束示例。", "公有领域底本")
         {
             Era = "清",
             Original = Script.Hans,
             Profile = ReadingProfile.Novel,
             Cover = Covers.ForWork("hongloumeng", "红楼梦", "zhe"),
-            Volumes = [vol],
+            Volumes = vols,
         };
     }
 
