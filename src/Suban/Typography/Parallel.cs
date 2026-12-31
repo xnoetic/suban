@@ -81,6 +81,12 @@ public static partial class ParallelTracks
 {
     public const string RawOriginal = "raw";
 
+    private const string GlossSourceHans = "灯下白话释义";
+    private const string GlossSourceHant = "燈下白話釋義";
+
+    /// <summary>白话没写来源时补上的那一句；宿主给这一层改了名字就不再用它。</summary>
+    internal static bool IsDefaultGlossSource(string source) => source is GlossSourceHans or GlossSourceHant;
+
     public static Book Attach(Book book, IReadOnlyDictionary<string, string> texts)
     {
         var prefix = $"{book.Id}/parallel/";
@@ -287,7 +293,7 @@ public static partial class ParallelTracks
         var label = isHans ? "白话释义" : "白話釋義";
         var badge = isHans ? "随章对读" : "隨章對讀";
         var metaSource = string.IsNullOrEmpty(source)
-            ? (isHans ? "灯下白话释义" : "燈下白話釋義")
+            ? (isHans ? GlossSourceHans : GlossSourceHant)
             : source;
 
         return new(

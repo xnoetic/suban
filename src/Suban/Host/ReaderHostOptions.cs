@@ -113,6 +113,30 @@ public sealed record ReaderHostOptions
     /// <summary>点击目录顶部的书名或副标时返回的地址；未指定时使用 <see cref="Book.Url"/>。</summary>
     public string? BookHomeUrl { get; init; }
 
+    /// <summary>
+    /// 白话这一层在本站的名字（如「导读」）：折叠块的标签、页头的「收起…」「展开…」、批校面板里的层名和由它生成的对照轨都用它。
+    /// 留空时标签写「白话释义」，按钮和层名写「白话」。
+    /// </summary>
+    public string? GlossName { get; init; }
+
+    /// <summary>
+    /// 古注这一层在本站的名字（如「注释」），用在同样的几处和注本标签组的读屏名。
+    /// 留空时标签和层名写「历代古注」，按钮写「古注」。
+    /// </summary>
+    public string? CommentaryName { get; init; }
+
+    /// <summary>
+    /// 纸面最上面、标题之前的可选插槽（如站点的字标），是 <c>.page-head</c> 的第一个子元素。
+    /// 翻页阅读里照样排在第一页；不想显示时由宿主用 <c>html[data-flow="page"]</c> 隐去。
+    /// </summary>
+    public IHtmlContent? MastheadSlot { get; init; }
+
+    /// <summary>
+    /// 页头那一行（书名、对照阅读、展开古注……）末尾的可选插槽（如「问 AI」），排在 <c>&lt;p&gt;</c> 里，只放按钮、链接这类行内元素。
+    /// 翻页阅读里是否显示同样由宿主决定。
+    /// </summary>
+    public IHtmlContent? HeadLineSlot { get; init; }
+
     /// <summary>文章根元素上可选的上下文标识（如文脉回返文学史/脉络的提示条 HTML）。</summary>
     public IHtmlContent? HeaderSlot { get; init; }
 
@@ -127,4 +151,25 @@ public sealed record ReaderHostOptions
 
     /// <summary>页面级块局部视图覆写表，优先级高于通过 <see cref="SubanServiceExtensions.AddSubanBlockViews"/> 注册的全局映射。</summary>
     public BlockViewOverrides? BlockViews { get; init; }
+
+    /// <summary>把两层在本站的名字写进交给脚本的卷页元数据；没有改名时原样返回。</summary>
+    internal ReaderMeta Rename(ReaderMeta meta)
+    {
+        if (GlossName is null && CommentaryName is null) return meta;
+        return meta with
+        {
+            Layers = [.. meta.Layers.Select(l => l.Key switch
+            {
+                "gloss" when GlossName is not null => l with { Label = GlossName },
+                "commentary" when CommentaryName is not null => l with { Label = CommentaryName },
+                _ => l,
+            })],
+            Parallel = GlossName is null || meta.Parallel is null ? meta.Parallel : meta.Parallel with
+            {
+                Tracks = [.. meta.Parallel.Tracks.Select(t => t.FromGloss
+                    ? t with { Label = GlossName, Source = ParallelTracks.IsDefaultGlossSource(t.Source) ? "" : t.Source }
+                    : t)],
+            },
+        };
+    }
 }
