@@ -56,7 +56,7 @@ public sealed record TextbookFootnoteResult(
 
 /// <summary>
 /// 现代教材弹出式注释抽取器（仅作用于现代/民国书目，完全不影响传统古籍）：
-/// 1. 作用域化「### 注释 / #### 注释」节：把正文与标题里的 ①–㊿ / ❶–❿ / [1]–[99] 记号与下方释义一一配对，折叠原注释节（保留 DOM 与字位）；
+/// 1. 作用域化「### 注释 / #### 注释」节：把正文与标题里的 ①–㊿ / ❶–❿ / [1]–[999] 记号与下方释义一一配对，折叠原注释节（保留 DOM 与字位）；
 /// 2. 局部编号脚注与选学星号注：配对文内记号与紧随其后的（注①：…）/（旁注 ❶：…）/ ① 证明从略… / （注：标有 * 的内容…）；
 /// 3. 教材旁注与学习提示：把行内与独立的（旁注：…）/（提示：…）/ 旁注：… / 思考（旁注）：… 挂接为弹出注释（保留 KaTeX 公式与零字位偏移）。
 /// </summary>
@@ -672,7 +672,7 @@ public static partial class TextbookFootnotes
 
     private const string CircledClass = @"\u2460-\u2473\u3251-\u325F\u32B1-\u32BF";
     private const string SolidClass = @"\u2776-\u277F";
-    private const string MarkerPattern = $@"(?:[{CircledClass}{SolidClass}]|\[[1-9]\d?\])";
+    private const string MarkerPattern = $@"(?:[{CircledClass}{SolidClass}]|\[[1-9]\d{{0,2}}\])";
     private const string SideTagPattern = @"(?:思考（旁[注註]）|旁[注註]|旁批|学[习習]提示|小[贴貼]士|温馨提示|提示|原[注註]|[编編]者[注註]|[译譯][注註]|[注註])";
 
     [GeneratedRegex($@"^({MarkerPattern})(?:\s+|(?=〔|［))(.+)$", RegexOptions.Singleline)]

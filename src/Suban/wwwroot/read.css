@@ -341,7 +341,7 @@ html[data-note-font="serif"] .text.novel p.poem {
   --tb-tint: var(--tint-zhe);
   background: color-mix(in oklch, var(--ground) 42%, var(--paper));
 }
-.text.modern .tb-band.tb-vocab > p {
+.text.modern .tb-band.tb-vocab > p:not(.word) {
   text-indent: 0;
   text-align: start;
   line-height: 2.1;
@@ -518,11 +518,31 @@ html[data-note-font="serif"] .text.novel p.poem {
   text-indent: -1.65em;
 }
 .text.modern p.q-item .q-no {
+  display: inline-block;
+  text-indent: 0;
+  min-width: 1.4em;
+  margin-inline-end: 0.25em;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", var(--sans);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
+.text.modern p.b-item {
+  margin-bottom: 0.62em;
+  padding-inline-start: 1.35em;
+  text-indent: -1.35em;
+  text-align: start;
+}
+.text.modern p.b-item .b-mark {
+  display: inline-block;
+  text-indent: 0;
+  min-width: 1.35em;
+  color: var(--accent-text);
+}
+.text.modern .tb-band p.b-item .b-mark {
+  color: var(--tb-accent);
+}
+.text.modern p.b-item:has(+ :not(.b-item)) { margin-bottom: 1.35em; }
 .text.modern p.choice {
   margin-bottom: 0.44em;
   padding-inline-start: 2.1em;
@@ -534,15 +554,16 @@ html[data-note-font="serif"] .text.novel p.poem {
   display: inline-block;
   text-indent: 0;
   min-width: 1.75em;
+  margin-inline-end: 0.2em;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", var(--sans);
   font-weight: 600;
   color: var(--accent-text);
 }
 .text.modern p.choice:has(+ :not(.choice)) { margin-bottom: 1.35em; }
-/* 整段外文的题干与选项跟外文正文同一副西文字体；日文用日文字形，俄文用带得住重音符的字体 */
-.text.modern p:is(.q-item, .choice):lang(en) { text-align: start; font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif); }
-.text.modern p:is(.foreign, .dialogue, .q-item, .choice):lang(ja) { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP", var(--serif); }
-.text.modern p:is(.foreign, .dialogue):lang(ru) { font-family: "Times New Roman", "PT Serif", "Noto Serif", Georgia, var(--serif); }
+/* 整段外文的题干、选项与项目符号条目跟外文正文同一副西文字体；日文用日文字形，俄文用带得住重音符的字体 */
+.text.modern p:is(.q-item, .choice, .b-item):lang(en) { text-align: start; font-family: Georgia, "Times New Roman", "Charis SIL", "Doulos SIL", -apple-system, BlinkMacSystemFont, "Segoe UI", var(--serif); }
+.text.modern p:is(.foreign, .dialogue, .q-item, .choice, .b-item):lang(ja) { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP", var(--serif); }
+.text.modern p:is(.foreign, .dialogue, .b-item):lang(ru) { font-family: "Times New Roman", "PT Serif", "Noto Serif", Georgia, var(--serif); }
 /* 数学与化学公式（本地 KaTeX 零字位偏移渲染，与中文宋体光学对齐、行内标点紧贴、块级公式紧承上下文） */
 .math { position: relative; }
 .math[data-rendered="1"] > .math-raw {
@@ -755,6 +776,9 @@ html[data-note-font="serif"] .text.novel p.poem {
   .text.modern .tb-band { padding: 0.85em 0.95em 0.95em 1.05em; margin: 1.55em 0 1.75em; }
   .text.modern p.choice { padding-inline-start: 1.75em; text-indent: -1.75em; }
   .text.modern p.q-item { padding-inline-start: 1.45em; text-indent: -1.45em; }
+  .text.modern p.q-item .q-no { min-width: 1.25em; margin-inline-end: 0.2em; }
+  .text.modern p.b-item { padding-inline-start: 1.2em; text-indent: -1.2em; }
+  .text.modern p.b-item .b-mark { min-width: 1.2em; }
   .text.modern p.poem-modern { padding-inline-start: 0.95em; }
   .text.modern p.dialogue { padding-inline-start: 0.85em; }
   .text.modern p.word { padding-inline-start: 1.1em; text-indent: -1.1em; }
