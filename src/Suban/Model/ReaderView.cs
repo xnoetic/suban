@@ -165,7 +165,7 @@ public sealed partial record ReaderView(
 
     private static readonly string[] ProseIntroSuffixes =
     [
-        "指出：", "说：", "說：", "云：", "雲：", "曰：", "有：", "如下：", "以下：", "包括：",
+        "指出：", "问：", "問：", "答：", "道：", "说：", "說：", "云：", "雲：", "曰：", "有：", "如下：", "以下：", "包括：",
         "方面：", "三点：", "三點：", "几种：", "幾種：", "特点是：", "特點是：", "次序是：",
         "下页：", "下頁：", "如次：", "如下表：", "于下：", "於下：", "于后：", "於後：", "为：", "為：", "是：",
     ];
@@ -348,7 +348,7 @@ public sealed partial record ReaderView(
             return new("dialogue", speaker, speaker.EnumerateRunes().Count(), text[speaker.Length..]);
 
         var bullet = ModernBulletLead().Match(text);
-        if (bullet.Success && HasBulletBody(bullet.Groups[1].Value[0], bullet.Groups[2].Value))
+        if (bullet.Success && HasBulletBody(bullet.Groups[1].Value, bullet.Groups[2].Value))
         {
             var lead = bullet.Groups[1].Value;
             return new("b-item", lead, lead.EnumerateRunes().Count(), bullet.Groups[2].Value);
@@ -429,8 +429,10 @@ public sealed partial record ReaderView(
     /// <summary>
     /// 符号后面确实有条目内容。竖式的「- 37」、填空的「□ + □ = □」「○ × 9」和单独一排圆点都不是清单。
     /// </summary>
-    private static bool HasBulletBody(char mark, string body)
+    private static bool HasBulletBody(string lead, string body)
     {
+        var mark = lead[0];
+        if (lead.Length == 1) return TightBulletBody().IsMatch(body) && !(mark == '◎' && CircleName().IsMatch(body)) && !(mark == '·' && body.TrimEnd().EndsWith('·'));
         if (mark is not ('-' or '□' or '○'))
             return body.Any(c => char.IsLetterOrDigit(c) || c == '$');
         return !BlankOrOperator.Contains(body[0]) && InlineTex().Replace(body, "").Any(char.IsLetter);
@@ -440,6 +442,14 @@ public sealed partial record ReaderView(
 
     [GeneratedRegex(@"\$[^$]*\$")]
     private static partial Regex InlineTex();
+
+    // 符号紧贴正文时要像句子才算条目：「•103」「▸D」是页码和图上的字母，「••」是花边。
+    [GeneratedRegex(@"^[.．]{0,2}[（(“‘「『《【_\p{L}\p{N}].*(?:[\p{IsCJKUnifiedIdeographs}\p{IsHiragana}\p{IsKatakana}]{2}|\p{L}{3})|^[\p{L}]{2}", RegexOptions.Singleline)]
+    private static partial Regex TightBulletBody();
+
+    // 「◎O的半径为4」里的 ◎ 是圆的记号。
+    [GeneratedRegex(@"^[A-Z0](?![A-Za-z])")]
+    private static partial Regex CircleName();
 
     /// <summary>冒号后头一个字母就是外文。「电压：U = IR」是公式，要像句子才算说话。</summary>
     private static bool SpeaksForeign(string speaker, string line)
@@ -526,7 +536,7 @@ public sealed partial record ReaderView(
 
     private static VolumeAnnotations SliceForExcerpt(Volume volume, IReadOnlyList<Block> blocks, VolumeAnnotations volAnn)
     {
-        if (volAnn.Variants.Count == 0 && volAnn.CrossRefs.Count == 0 && volAnn.FootnoteList.Count == 0)
+        if (volAnn.Variants.Count == 0 && volAnn.SpansByBlockAt.Count == 0 && volAnn.CrossRefs.Count == 0 && volAnn.FootnoteList.Count == 0)
             return VolumeAnnotations.Empty;
 
         var volPlaced = volume.Blocks.Where(b => b.At >= 0)
@@ -568,7 +578,7 @@ public sealed partial record ReaderView(
             {
                 if (sp.Kind == InlineMarkKind.Variant) usedVariantIds.Add(sp.Id);
                 else if (sp.Kind == InlineMarkKind.CrossRef) usedXrefIds.Add(sp.Id);
-                else usedFootnoteIds.Add(sp.Id);
+                else if (sp.Kind == InlineMarkKind.Footnote) usedFootnoteIds.Add(sp.Id);
             }
         }
 
@@ -667,6 +677,8 @@ public sealed partial record ReaderView(
             layers.Add(new LayerInfo("variant", "校记", "qing", ann.Variants.Count, IsAuthor: false));
         if (ann.CrossRefs.Count > 0)
             layers.Add(new LayerInfo("xref", "互引", "dai", ann.CrossRefs.Count, IsAuthor: false));
+        if (ann.SpansByBlockAt.Values.SelectMany(l => l).Where(s => s.Kind == InlineMarkKind.Link).ToList() is [var firstLink, ..] linkSpans)
+            layers.Add(new LayerInfo("link", firstLink.SubKind ?? "链接", "zi", linkSpans.Count, IsAuthor: false));
 
         var variantDtos = ann.Variants.Select(v => new VariantDto(
             v.Id, v.BlockAt, v.Anchored, v.Omission, v.Verdict, v.Kind,
@@ -766,7 +778,8 @@ public sealed partial record ReaderView(
     [GeneratedRegex(@"^(\d{1,2}[.．](?:\s+|(?=[\u3400-\u9fff（“‘「『《【])))(.+)$", RegexOptions.Singleline)]
     private static partial Regex ModernQuestionLead();
 
-    [GeneratedRegex(@"^([·•●◎◆○□\-][　\s]+)(.+)$", RegexOptions.Singleline)]
+    // 课本里的「•」「◎」常常紧贴正文，照样是条目；短横和 □ ○ 后面没有空格时是减号或填空框，不算。
+    [GeneratedRegex(@"^([·•●◎◆▪▸○□\-][　\s]+|[·•●◎◆▪▸])(.+)$", RegexOptions.Singleline)]
     private static partial Regex ModernBulletLead();
 
     [GeneratedRegex(@"^(\d{1,2}[a-f][　\s]+)(?=[A-Za-z\u3400-\u9fff「『（“""])(.+)$", RegexOptions.Singleline)]

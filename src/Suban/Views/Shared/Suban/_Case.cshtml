@@ -28,4 +28,8 @@
         }
     </div>
     <p class="status" aria-live="polite"></p>
+    @if ((ViewData["ReaderHost"] as ReaderHostOptions)?.CaseLink?.Invoke(Model) is { } link)
+    {
+        <p class="further"><a href="@link.Href">@link.Text</a></p>
+    }
 </figure>

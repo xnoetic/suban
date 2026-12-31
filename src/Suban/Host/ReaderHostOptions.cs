@@ -104,6 +104,9 @@ public sealed record ReaderHostOptions
     /// <summary>公开书目供书摘卡片生成二维码的站内链接；受限书、撤下书与读者书稿应留 null。</summary>
     public string? ShareUrl { get; init; }
 
+    /// <summary>四柱图下面的去处（如命例指到排盘站上的同一造）；返回 null 的那一造不给链接。</summary>
+    public Func<Case, (string Href, string Text)?>? CaseLink { get; init; }
+
     /// <summary>可选封面 SVG 地址，供书摘卡片「本卷」样式使用。</summary>
     public string? CoverUrl { get; init; }
 

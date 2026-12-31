@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -36,7 +37,11 @@ public sealed partial class ScriptTables
     private readonly Table _toHans;
     private readonly Table _toHant;
 
-    private ScriptTables(Table toHans, Table toHant) => (_toHans, _toHant) = (toHans, toHant);
+    private readonly string _toHansText;
+    private readonly string _toHantText;
+
+    private ScriptTables(string toHans, string toHant) =>
+        (_toHans, _toHant, _toHansText, _toHantText) = (Table.Parse(toHans), Table.Parse(toHant), toHans, toHant);
 
     private static readonly Lazy<ScriptTables> DefaultTables = new(LoadEmbeddedDefault);
 
@@ -58,15 +63,31 @@ public sealed partial class ScriptTables
         return Load(Read(asm, "Suban.Glyphs.hant-hans.txt"), Read(asm, "Suban.Glyphs.hans-hant.txt"));
     }
 
-    public static ScriptTables Load(string toHansText, string toHantText) =>
-        new(Table.Parse(toHansText), Table.Parse(toHantText));
+    /// <summary>给了上一份而两张表一个字没改，就还是上一份。</summary>
+    public static ScriptTables Load(string toHansText, string toHantText, ScriptTables? before = null) =>
+        before is not null && before._toHansText == toHansText && before._toHantText == toHantText ? before : new(toHansText, toHantText);
 
     public static ScriptTables FromDirectory(string dir) =>
         Load(File.ReadAllText(Path.Combine(dir, "hant-hans.txt")), File.ReadAllText(Path.Combine(dir, "hans-hant.txt")));
 
     /// <summary>
+    /// 和另一份比，哪些词不一样：添的、删的、改了换法的。一段文字里没有这些词，照哪一份换都一样，
+    /// 热刷新时凭它认出哪些书不必重读。一张表里同一个词写了两种换法的，算哪一种要看先后，一律当作不一样。
+    /// </summary>
+    public SearchValues<string> Unlike(ScriptTables other)
+    {
+        var (mine, theirs) = (Entries().ToHashSet(), other.Entries().ToHashSet());
+        string[] torn = [.. new[] { mine, theirs }.SelectMany(all => all.GroupBy(e => (e.Lang, e.From)).Where(g => g.Count() > 1).Select(g => g.Key.From))];
+        mine.SymmetricExceptWith(theirs);
+        return SearchValues.Create([.. mine.Select(e => e.From).Concat(torn).Distinct(StringComparer.Ordinal)], StringComparison.Ordinal);
+    }
+
+    private IEnumerable<(string Lang, string From, string To)> Entries() =>
+        Table.Entries(_toHansText).Select(e => (Script.Hans, e.From, e.To)).Concat(Table.Entries(_toHantText).Select(e => (Script.Hant, e.From, e.To)));
+
+    /// <summary>
     /// 换成简体或繁体。夹着日文的一行不整行换：带假名的分句原样留着，其余分句里有中文独有的字才换，
-    /// 所以「写真」不会变成「寫真」，同一行里的中文讲解照常变繁体。
+    /// 所以「写真」不会变成「寫真」，同一行里的中文讲解照常变繁体。换过以后一个字没变的，还给原来那一串，简繁两套共用，不各存一份。
     /// </summary>
     public string Convert(string text, string lang) => Convert(text, lang, mixed: false);
 
@@ -87,8 +108,10 @@ public sealed partial class ScriptTables
             else table.Append(result, line);
             at = end;
         }
-        return result.ToString();
+        return Same(result, text);
     }
+
+    private static string Same(StringBuilder result, string text) => result.Equals(text) ? text : result.ToString();
 
     private static readonly System.Buffers.SearchValues<char> SentenceEnds = System.Buffers.SearchValues.Create("。！？；\n");
     // 左括号不分句：「这张写真（しゃしん）」的读音跟着前面的词走，拆开就看不出那是日文了。
@@ -179,21 +202,17 @@ public sealed partial class ScriptTables
         public static Table Parse(string content)
         {
             var table = new Table();
-            foreach (var raw in content.ReplaceLineEndings("\n").Split('\n'))
-            {
-                if (raw.Length == 0 || raw[0] == '#') continue;
-                if (raw.Split('→') is [var from, var to])
-                {
-                    table.Add(from, to);
-                    continue;
-                }
-                foreach (var pair in raw.Split(' '))
-                    if (pair.Length >= 2) table.Add(pair[..^1], pair[^1..]);
-            }
+            foreach (var (from, to) in Entries(content)) table.Add(from, to);
             foreach (var words in table._words.Values)
                 words.Sort((a, b) => b.From.Length.CompareTo(a.From.Length));
             return table;
         }
+
+        /// <summary>一行一条「从→到」，或者用空格隔开的许多对，每对末一个字是换成的字。</summary>
+        public static IEnumerable<(string From, string To)> Entries(string content) =>
+            content.ReplaceLineEndings("\n").Split('\n').Where(raw => raw.Length > 0 && raw[0] != '#').SelectMany(raw => raw.Split('→') is [var from, var to]
+                ? [(from, to)]
+                : raw.Split(' ').Where(pair => pair.Length >= 2).Select(pair => (pair[..^1], pair[^1..])));
 
         /// <summary>生僻字在内存里占两个 char，也按词存。</summary>
         private void Add(string from, string to)
@@ -216,7 +235,7 @@ public sealed partial class ScriptTables
             if (first == text.Length) return text;
             var result = new StringBuilder(text.Length).Append(text, 0, first);
             Append(result, text.AsSpan(first));
-            return result.ToString();
+            return Same(result, text);
         }
 
         public void Append(StringBuilder result, ReadOnlySpan<char> text)

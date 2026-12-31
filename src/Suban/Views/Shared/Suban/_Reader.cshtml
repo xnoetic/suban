@@ -95,7 +95,7 @@
             </ol>
         </nav>
     </div>
-    <main id="main" class="page" data-margin-candidate="@(Model.PageAnnotations.SpansByBlockAt.Count > 0 || Model.PageAnnotations.FootnoteList.Count > 0 || Model.Meta.Layers.Any(l => l.Key == "inote") ? "1" : null)">
+    <main id="main" class="page" data-margin-candidate="@(Model.PageAnnotations.SpansByBlockAt.Values.Any(l => l.Any(s => s.Kind != InlineMarkKind.Link)) || Model.PageAnnotations.FootnoteList.Count > 0 || Model.Meta.Layers.Any(l => l.Key == "inote") ? "1" : null)">
         <header class="page-head">
             @if (novelHead is not null)
             {

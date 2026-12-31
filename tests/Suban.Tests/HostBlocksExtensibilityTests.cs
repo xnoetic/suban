@@ -179,7 +179,7 @@ public sealed class HostBlocksExtensibilityTests(WebApplicationFactory<Program> 
         Assert.Contains("class=\"suban-figure\"", partialHtml); // 未覆写的 Illustration 回退素版默认视图
     }
 
-    private static async Task<string> RenderBlocksAsync(IServiceProvider rootServices, IReadOnlyList<Block> blocks, ReaderHostOptions? host = null)
+    internal static async Task<string> RenderBlocksAsync(IServiceProvider rootServices, IReadOnlyList<Block> blocks, ReaderHostOptions? host = null)
     {
         using var scope = rootServices.CreateScope();
         var sp = scope.ServiceProvider;

@@ -9,14 +9,24 @@ using System.Text.RegularExpressions;
 
 namespace Suban;
 
-public enum InlineMarkKind { Variant, CrossRef, Footnote }
+public enum InlineMarkKind { Variant, CrossRef, Footnote, Link }
 
 /// <summary>某一段原文内的行内注解区间（按 Unicode 标量值 / Rune 计数）。Start == End 表示脱文插入点。</summary>
 public sealed record TextSpan(int Start, int End, InlineMarkKind Kind, string Id, string? SubKind = null)
 {
     // 同一处校记跨过分句或标签时，只让最后一片提供键盘入口。
     internal bool HasPin { get; init; } = true;
+
+    /// <summary><see cref="InlineMarkKind.Link"/> 才有：点这几个字去哪里，以及鼠标停上去的说明。</summary>
+    public string? Href { get; init; }
+    public string? Title { get; init; }
 }
+
+/// <summary>
+/// 宿主把正文里的几个字指到别处去（如命例指到排盘站上的同一造）。<paramref name="At"/> 是那一段的 <see cref="Block.At"/>，
+/// 起止按 Rune 计，在这一段里数。字仍是原文的字，简繁共用；<paramref name="Layer"/> 是图层开关上的名字，一书只用一个。
+/// </summary>
+public sealed record InlineLink(int At, int Start, int End, string Href, string Title, string Layer);
 
 /// <summary>单条校勘异文或疑误记录。</summary>
 public sealed record VariantItem(
@@ -205,8 +215,10 @@ public sealed partial class AnnotationIndex
     private readonly ScriptTables _scripts;
     private readonly Func<string, string, VolumeAnnotations> _read;
 
-    private AnnotationIndex(string lang, ScriptTables scripts, Func<string, string, VolumeAnnotations> read) =>
-        (_lang, _scripts, _read) = (lang, scripts, read);
+    private readonly PackedVariants _variants;
+
+    private AnnotationIndex(string lang, ScriptTables scripts, Func<string, string, VolumeAnnotations> read, PackedVariants? variants = null) =>
+        (_lang, _scripts, _read, _variants) = (lang, scripts, read, variants ?? PackedVariants.None);
 
     public static readonly AnnotationIndex Empty = new(Script.Hans, ScriptTables.Load("", ""), (_, _) => VolumeAnnotations.Empty);
 
@@ -238,12 +250,28 @@ public sealed partial class AnnotationIndex
         IReadOnlyDictionary<string, string> texts,
         IReadOnlyList<Link> links,
         IReadOnlyDictionary<string, Finder> finders,
-        ScriptTables scripts)
+        ScriptTables scripts,
+        Func<Book, Volume, IEnumerable<InlineLink>>? inlineLinks = null) =>
+        Build(libraries, links, finders, scripts, PackVariants(texts), inlineLinks);
+
+    /// <summary>
+    /// 把校记压好。热刷新时给上一份索引和 <paramref name="kept"/>（这部书的校记没变），就接着用上一份压好的。
+    /// </summary>
+    public static PackedVariants PackVariants(IReadOnlyDictionary<string, string> texts, AnnotationIndex? before = null, Func<string, bool>? kept = null) =>
+        new(texts.Keys.Where(path => path.EndsWith("/variants.tsv", StringComparison.Ordinal)).ToDictionary(path => path, path =>
+            before is not null && kept is not null && kept(path.Split('/', 2)[0]) && before._variants.Rows.TryGetValue(path, out var had) ? had : Pack(texts[path]), StringComparer.Ordinal));
+
+    /// <summary>校记已经压好的，直接建索引。<paramref name="inlineLinks"/> 照底本的卷给出正文链接，按卷用到时才算。</summary>
+    public static IReadOnlyDictionary<string, AnnotationIndex> Build(
+        IReadOnlyDictionary<string, Library> libraries,
+        IReadOnlyList<Link> links,
+        IReadOnlyDictionary<string, Finder> finders,
+        ScriptTables scripts,
+        PackedVariants variants,
+        Func<Book, Volume, IEnumerable<InlineLink>>? inlineLinks = null)
     {
         var books = libraries[Script.Hant].Books.ToDictionary(b => b.Id, StringComparer.Ordinal);
         var finder = finders[Script.Hant];
-        var variants = texts.Where(row => row.Key.EndsWith("/variants.tsv", StringComparison.Ordinal))
-            .ToDictionary(row => row.Key, row => Pack(row.Value), StringComparer.Ordinal);
         var quoted = links.Where(l => l.AllWords.Count > 0).ToLookup(l => l.From, StringComparer.Ordinal);
         var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 24000 });
         var result = new Dictionary<string, AnnotationIndex>(StringComparer.Ordinal);
@@ -255,18 +283,26 @@ public sealed partial class AnnotationIndex
                     return VolumeAnnotations.Empty;
                 return cache.GetOrCreate((lang, id, slug), entry =>
                 {
-                    var page = ReadVolume(book, volume, variants.GetValueOrDefault($"{id}/variants.tsv"),
-                        quoted[id], finder, library, lang, scripts);
+                    var page = ReadVolume(book, volume, variants.Rows.GetValueOrDefault($"{id}/variants.tsv"),
+                        quoted[id], finder, library, lang, scripts, inlineLinks);
                     entry.Size = 1 + page.Variants.Count + page.FootnoteList.Count + page.SpansByBlockAt.Count;
                     return page;
                 })!;
-            });
+            }, variants);
         }
         return result;
     }
 
     // 大书的校记可达四万多行。按相邻卷名压缩，简繁共用，相同卷名的各段仍照原次序读取。
-    private sealed record VariantRows(string Header, List<(string Hint, byte[] Data)> Parts);
+    /// <summary>各书压好的校记，由 <see cref="PackVariants"/> 产出。</summary>
+    public sealed class PackedVariants
+    {
+        internal static readonly PackedVariants None = new(new Dictionary<string, VariantRows>());
+        internal PackedVariants(IReadOnlyDictionary<string, VariantRows> rows) => Rows = rows;
+        internal IReadOnlyDictionary<string, VariantRows> Rows { get; }
+    }
+
+    internal sealed record VariantRows(string Header, List<(string Hint, byte[] Data)> Parts);
 
     private static VariantRows Pack(string text)
     {
@@ -300,7 +336,8 @@ public sealed partial class AnnotationIndex
     }
 
     private static VolumeAnnotations ReadVolume(Book book, Volume volume, VariantRows? tsv,
-        IEnumerable<Link> links, Finder finder, Library library, string lang, ScriptTables scripts)
+        IEnumerable<Link> links, Finder finder, Library library, string lang, ScriptTables scripts,
+        Func<Book, Volume, IEnumerable<InlineLink>>? inlineLinks)
     {
         var indices = new Dictionary<(string BookId, string VolumeSlug), VolumeTextIndex>();
         VolumeTextIndex Index(Volume vol)
@@ -353,7 +390,11 @@ public sealed partial class AnnotationIndex
             foreach (var sp in fnSpans)
                 raw.AddSpan(at, sp);
 
-        if (raw.Variants.Count == 0 && raw.CrossRefs.Count == 0 && textbookFn.Footnotes.Count == 0)
+        if (inlineLinks is not null)
+            foreach (var l in inlineLinks(book, volume))
+                raw.AddSpan(l.At, new(l.Start, l.End, InlineMarkKind.Link, "", l.Layer) { Href = l.Href, Title = l.Title });
+
+        if (raw.Variants.Count == 0 && raw.SpansByBlockAt.Count == 0 && raw.CrossRefs.Count == 0 && textbookFn.Footnotes.Count == 0)
             return VolumeAnnotations.Empty;
         var variants = raw.Variants.Select(v => ConvertVariant(v, book.Original, lang, scripts)).ToList();
         var xrefs = new List<CrossRefItem>();
@@ -1196,7 +1237,10 @@ public static partial class InlineHtmlRenderer
             foreach (var (s, _) in marks)
             {
                 if (s.Start > at || s.End < next) continue;
-                if (s.Kind == InlineMarkKind.Variant)
+                if (s.Kind == InlineMarkKind.Link)
+                    html.Append("<a class=\"text-link\" href=\"").Append(encoder.Encode(s.Href ?? ""))
+                        .Append("\" title=\"").Append(encoder.Encode(s.Title ?? "")).Append("\">");
+                else if (s.Kind == InlineMarkKind.Variant)
                     html.Append("<span class=\"vref\" data-vid=\"").Append(encoder.Encode(s.Id))
                         .Append("\" data-vkind=\"").Append(encoder.Encode(s.SubKind ?? "base")).Append("\">");
                 else
@@ -1207,6 +1251,7 @@ public static partial class InlineHtmlRenderer
             {
                 var (s, pinAt) = marks[j];
                 if (s.Start > at || s.End < next) continue;
+                if (s.Kind == InlineMarkKind.Link) { html.Append("</a>"); continue; }
                 if (s.HasPin && next == pinAt)
                     html.Append(s.Kind == InlineMarkKind.Variant
                         ? "<button type=\"button\" class=\"vref-pin\" data-ui=\"1\" aria-expanded=\"false\" aria-label=\"查看校勘异文\"></button>"
