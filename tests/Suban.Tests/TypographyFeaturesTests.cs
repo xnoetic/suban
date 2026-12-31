@@ -192,4 +192,59 @@ public sealed class TypographyFeaturesTests
         Assert.False(hantProbe.SameScriptSeen);
         Assert.Equal("殘紅", hantProbe.Value);
     }
+
+    [Fact]
+    public void StanzaBlocksAnchorVariantsAndCrossReferences()
+    {
+        var scripts = ScriptTables.LoadDefault();
+        var texts = new Dictionary<string, string>
+        {
+            ["poem-demo/full/01.md"] = """
+                # 诗测 卷一
+
+                ::: 诗
+
+                干神顺足亦非常，论此非常不可当。
+                生旺相兼临贵格，定知君侧理阴阳。
+
+                :::
+                """,
+            ["poem-demo/variants.tsv"] = "卷\t前文\t底本\t對校本\t後文\t判斷\t依據\n卷一\t定知君侧\t理\t立\t阴阳\t底本是\t韵脚从底本。",
+            ["yijing/full/01.md"] = "# 易经 卷一\n\n阴阳之道。",
+        };
+        var catalog = new List<Book>
+        {
+            new("poem-demo", "命理", "诗测", "古人", "干神顺足", "简介", "来源")
+            {
+                Era = "宋",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("poem-demo", "诗测", "xuan"),
+            },
+            new("yijing", "易学", "易经", "古人", "阴阳", "简介", "来源")
+            {
+                Era = "先秦",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("yijing", "易经", "xuan"),
+            },
+        };
+
+        var libraries = Library.Load(catalog, texts, scripts);
+        var stanza = Assert.Single(libraries[Script.Hans].Find("poem-demo")!.Volumes[0].Blocks.OfType<Stanza>());
+        var finders = new Dictionary<string, Finder>
+        {
+            [Script.Hans] = new(libraries[Script.Hans], scripts),
+            [Script.Hant] = new(libraries[Script.Hant], scripts),
+        };
+        var links = new[] { new Link("poem-demo", "yijing", "阴阳", "引阴阳", 1) };
+
+        var indices = AnnotationIndex.Build(libraries, texts, links, finders, scripts);
+        var page = indices[Script.Hans].ForVolume("poem-demo", "01");
+
+        var variant = Assert.Single(page.Variants);
+        Assert.True(variant.Anchored);
+        Assert.Equal(stanza.At, variant.BlockAt);
+        var spans = page.SpansByBlockAt[stanza.At];
+        Assert.Contains(spans, s => s.Kind == InlineMarkKind.Variant && s.Id == variant.Id);
+        Assert.Contains(spans, s => s.Kind == InlineMarkKind.CrossRef);
+    }
 }

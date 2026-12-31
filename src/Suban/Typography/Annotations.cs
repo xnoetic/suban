@@ -379,7 +379,7 @@ public sealed partial class AnnotationIndex
             foreach (var (vStart, vEnd) in hits)
             {
                 if (!idx.TryMapSpan(vStart, vEnd, out var block, out var bStart, out var bEnd)) continue;
-                if (block is not (Paragraph or Note or Verse or Table)) continue;
+                if (block is not (Paragraph or Note or Verse or Table or Stanza)) continue;
                 raw.AddSpan(block.At, new TextSpan(bStart, bEnd, InlineMarkKind.CrossRef, xrefId));
                 anchoredCount++;
             }
@@ -576,7 +576,7 @@ public sealed partial class AnnotationIndex
 
                 if (placed && block is Case)
                     raw.AddCaseVariant(blockAt, id);
-                else if (placed && block is Paragraph or Note or Verse or Table)
+                else if (placed && block is Paragraph or Note or Verse or Table or Stanza)
                     raw.AddSpan(blockAt, new TextSpan(bStart, bEnd, InlineMarkKind.Variant, id, "anomaly"));
             }
         }
@@ -690,7 +690,7 @@ public sealed partial class AnnotationIndex
                         && !idx.TryMatchLiteral(hit.LetterIndex + baseOff, reading, out vStart, out vEnd)) continue;
                     if (vStart < minRune || vStart >= maxRune
                         || !idx.TryMapSpan(vStart, vEnd, out var block, out var start, out var end)
-                        || block is not (Paragraph or Note or Verse or Table or Case)) continue;
+                        || block is not (Paragraph or Note or Verse or Table or Stanza or Case)) continue;
                     // 《伤寒论》卷二起同句常在「子目」和「本文」各出现一次。
                     // 该书校勘说明明确只比经文和方，不能把校记挂到篇首提纲上。
                     if (book.Id == "shanghanlun" && secNorm != "子目" && idx.InOutline(vStart)) continue;
@@ -764,7 +764,7 @@ public sealed partial class AnnotationIndex
             {
                 if (hit.Start < minRune || hit.End > maxRune
                     || !idx.TryMapSpan(hit.Start, hit.End, out var block, out var s, out var e)
-                    || block is not (Paragraph or Note or Verse or Table)) continue;
+                    || block is not (Paragraph or Note or Verse or Table or Stanza)) continue;
                 passages.Add((vol, block, s, e));
                 if (passages.Count > 1) break;
             }
