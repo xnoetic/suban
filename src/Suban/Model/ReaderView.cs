@@ -365,8 +365,8 @@ public sealed partial record ReaderView(
         if (colonLead.Success)
         {
             var lead = colonLead.Groups[1].Value;
-            // 冒号前带逗号的是一句完整的叙述（「一天早晨，他说：」），不是词目。
-            if (!lead.Contains('，')
+            // 冒号前带逗号的多半是一句完整的叙述（「一天早晨，他说：」），不是词目；几个短语并列的才是（「阳胜则热，阳胜则阴病：」）。
+            if ((!lead.Contains('，') || IsParallelTerm(lead))
                 && !ProseIntroSuffixes.Any(s => lead.EndsWith(s, StringComparison.Ordinal))
                 && !ProseIntroContains.Any(w => lead.Contains(w, StringComparison.Ordinal)))
             {
@@ -378,6 +378,14 @@ public sealed partial record ReaderView(
             return new("foreign", "", 0, text);
 
         return new("plain", "", 0, text);
+    }
+
+    /// <summary>逗号隔开的几个四到六字短语，前后至少重复两个字，是并列的一条词目。</summary>
+    private static bool IsParallelTerm(string lead)
+    {
+        var parts = lead.TrimEnd().TrimEnd('：', ':').Split('，');
+        return parts.All(p => p.Length is >= 4 and <= 6 && p.All(ForeignText.IsHan))
+            && parts.Zip(parts.Skip(1)).All(p => p.First.Intersect(p.Second).Count() >= 2);
     }
 
     /// <summary>
