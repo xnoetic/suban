@@ -233,10 +233,10 @@ public sealed partial record ReaderView(
         return new(kind, "", "", full);
     }
 
-    /// <summary>「Vocabulary and grammar」「Culture shock」「Project management」是一整个英文题目，不是「栏目名 + 题目」；多词固定英文栏目名及带选学「*」前缀的栏目放行。</summary>
+    /// <summary>「Vocabulary and grammar」「Culture shock」「Project management」是一整个英文题目，不是「栏目名 + 题目」；多词固定英文栏目名（题目首字母大写时）及带选学「*」前缀的栏目放行，「Using Language to learn」仍是一整个题目。</summary>
     private static bool IsEnglishTitle(Match m) =>
         m.Groups[3].Success && m.Groups[2].Value == " "
-        && !m.Groups[1].Value.Contains(' ') && !m.Groups[1].Value.StartsWith('*')
+        && !(m.Groups[1].Value.Contains(' ') && char.IsAsciiLetterUpper(m.Groups[3].Value[0])) && !m.Groups[1].Value.StartsWith('*')
         && char.IsAsciiLetter(m.Groups[1].Value[^1]) && char.IsAsciiLetter(m.Groups[3].Value[0]);
 
     /// <summary>
@@ -246,8 +246,11 @@ public sealed partial record ReaderView(
     public static ModernParagraph ClassifyModernParagraph(string text, bool nextIsTable, bool prevIsTable) =>
         ClassifyModernParagraph(text, nextIsTable, prevIsTable, inVocabBand: false);
 
-    /// <summary>按语义识别现代教材/专著段落；处于 <c>vocab</c> 栏目带内时支持无音标英文短语词条的悬挂排布。</summary>
-    public static ModernParagraph ClassifyModernParagraph(string text, bool nextIsTable, bool prevIsTable, bool inVocabBand)
+    /// <summary>
+    /// 按语义识别现代教材/专著段落；处于 <c>vocab</c> 栏目带内时支持无音标英文短语词条的悬挂排布，
+    /// <paramref name="inHyphenTalk"/> 表示这一段「- 」夹在一问一答里（见 <see cref="IsHyphenTalk"/>），按对话而不是清单排。
+    /// </summary>
+    public static ModernParagraph ClassifyModernParagraph(string text, bool nextIsTable, bool prevIsTable, bool inVocabBand, bool inHyphenTalk = false)
     {
         if (nextIsTable && text.Length <= 45 && text.Contains('表') && !text.EndsWith('。'))
             return new("table-caption", "", 0, text);
@@ -285,7 +288,7 @@ public sealed partial record ReaderView(
         if (inVocabBand)
         {
             var phrase = ModernVocabPhraseEntry().Match(text);
-            if (phrase.Success && phrase.Groups[2].Value.Any(ForeignText.IsHan))
+            if (phrase.Success && phrase.Groups[2].Value.Any(ForeignText.IsHan) && !LatinClause().IsMatch(phrase.Groups[2].Value))
             {
                 var lead = phrase.Groups[1].Value;
                 return new("word", lead, lead.EnumerateRunes().Count(), phrase.Groups[2].Value);
@@ -341,11 +344,11 @@ public sealed partial record ReaderView(
             return new("item", no, no.EnumerateRunes().Count(), rest);
         }
 
-        if (DialogueLead(text) is { } speaker)
+        if (DialogueLead(text, inHyphenTalk) is { } speaker)
             return new("dialogue", speaker, speaker.EnumerateRunes().Count(), text[speaker.Length..]);
 
         var bullet = ModernBulletLead().Match(text);
-        if (bullet.Success)
+        if (bullet.Success && HasBulletBody(bullet.Groups[1].Value[0], bullet.Groups[2].Value))
         {
             var lead = bullet.Groups[1].Value;
             return new("b-item", lead, lead.EnumerateRunes().Count(), bullet.Groups[2].Value);
@@ -381,11 +384,13 @@ public sealed partial record ReaderView(
     /// 外语对话的说话人（连同冒号）或破折号；不是对话则为 null。半角冒号后要有空格，
     /// 全角冒号后面必须真是外文，「A：表示面积」这样的符号说明不算。
     /// </summary>
-    private static string? DialogueLead(string text)
+    private static string? DialogueLead(string text, bool inHyphenTalk)
     {
         var dash = ModernDashDialogue().Match(text);
         if (dash.Success)
             return ForeignText.IsDominant(text) ? (dash.Groups[1].Success ? dash.Groups[1].Value : dash.Groups[3].Value) : null;
+        if (inHyphenTalk && ModernHyphenLine().Match(text) is { Success: true } hyphen && ForeignText.IsDominant(text))
+            return hyphen.Groups[1].Value;
 
         var m = ModernDialogueLead().Match(text);
         if (!m.Success)
@@ -398,6 +403,43 @@ public sealed partial record ReaderView(
         var label = speaker.TrimEnd("0123456789".ToCharArray()).TrimEnd();
         return NonDialogueSpeakers.Contains(speaker) || NonDialogueSpeakers.Contains(label) ? null : m.Groups[1].Value;
     }
+
+    /// <summary>
+    /// 「- 」既列清单也写对话。连着的几段里有问有答（「- Where’s the playground?」「- It’s behind the hall.」），
+    /// 或有一段拿 Yes / No 起头，才算对话；全是陈述句或全是问句的是清单。
+    /// </summary>
+    internal static bool IsHyphenTalk(IReadOnlyList<Block> blocks, int i)
+    {
+        if (!IsHyphenLine(i)) return false;
+        var from = i;
+        while (IsHyphenLine(from - 1)) from--;
+        for (var k = from; IsHyphenLine(k); k++)
+        {
+            var text = ((Paragraph)blocks[k]).Text;
+            if (HyphenReply().IsMatch(text)) return true;
+            if (text.TrimEnd().EndsWith('?') && IsHyphenLine(k + 1) && !AsksFirst(((Paragraph)blocks[k + 1]).Text)) return true;
+        }
+        return false;
+
+        // 答完再反问一句（「- I like pop. What about you?」）仍是回答，所以只看头一句。
+        static bool AsksFirst(string text) => text.AsSpan().IndexOfAny(".!?…") is >= 0 and var end && text[end] == '?';
+        bool IsHyphenLine(int k) => k >= 0 && k < blocks.Count && blocks[k] is Paragraph p && p.Text.StartsWith('-') && ModernHyphenLine().IsMatch(p.Text);
+    }
+
+    /// <summary>
+    /// 符号后面确实有条目内容。竖式的「- 37」、填空的「□ + □ = □」「○ × 9」和单独一排圆点都不是清单。
+    /// </summary>
+    private static bool HasBulletBody(char mark, string body)
+    {
+        if (mark is not ('-' or '□' or '○'))
+            return body.Any(c => char.IsLetterOrDigit(c) || c == '$');
+        return !BlankOrOperator.Contains(body[0]) && InlineTex().Replace(body, "").Any(char.IsLetter);
+    }
+
+    private static readonly System.Buffers.SearchValues<char> BlankOrOperator = System.Buffers.SearchValues.Create("+＋-－−×÷*/=＝<>＜＞≈□○");
+
+    [GeneratedRegex(@"\$[^$]*\$")]
+    private static partial Regex InlineTex();
 
     /// <summary>冒号后头一个字母就是外文。「电压：U = IR」是公式，要像句子才算说话。</summary>
     private static bool SpeaksForeign(string speaker, string line)
@@ -717,10 +759,11 @@ public sealed partial record ReaderView(
     [GeneratedRegex(@"^——[^\s—].+$")]
     private static partial Regex ModernQuoteCite();
 
-    [GeneratedRegex(@"^([A-F][.．、](?:\s+|(?=[\u3400-\u9fff（“‘「『《【])))(\S.*)$", RegexOptions.Singleline)]
+    // 「A、組織消費合作社」是文件里的分条，不是选项；顿号后面有空格才算。
+    [GeneratedRegex(@"^([A-F](?:[.．、]\s+|[.．](?=[\u3400-\u9fff（“‘「『《【])))(\S.*)$", RegexOptions.Singleline)]
     private static partial Regex ModernChoiceLead();
 
-    [GeneratedRegex(@"^([1-9]\d?[.．](?:\s+|(?=[\u3400-\u9fff（“‘「『《【])))(.+)$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(\d{1,2}[.．](?:\s+|(?=[\u3400-\u9fff（“‘「『《【])))(.+)$", RegexOptions.Singleline)]
     private static partial Regex ModernQuestionLead();
 
     [GeneratedRegex(@"^([·•●◎◆○□\-][　\s]+)(.+)$", RegexOptions.Singleline)]
@@ -738,9 +781,20 @@ public sealed partial record ReaderView(
     private static partial Regex ModernWideDialogueLead();
 
     // 「-COOH 基团」是化学式，「—Samuel Johnson」是引文署名，「- A boy meets a girl.」是普通清单项，都不是说话；
-    // 半角短横「- 」仅在紧跟引号的直接引语语境下按破折号对话处理，其余交由项目符号 b-item。
+    // 半角短横「- 」紧跟引号才直接算说话，有问有答的另看 IsHyphenTalk，其余是项目符号 b-item。
     [GeneratedRegex(@"^(?:([—–－]\s*)(?=[A-ZА-ЯЁ])(.*[.!?…]['’""”»)]*\s*)|(-\s+)(?=[""“‘«][A-ZА-ЯЁ])(.*[.!?…][""”’»)]\s*))$", RegexOptions.Singleline)]
     private static partial Regex ModernDashDialogue();
+
+    [GeneratedRegex(@"^(-\s+)(?=[A-ZА-ЯЁ])(.*[.!?…]['’""”»)]*\s*)$", RegexOptions.Singleline)]
+    private static partial Regex ModernHyphenLine();
+
+    // 一段里连写「- Can she swim? - No, she can’t.」，或者拿 Yes / No 起头。
+    [GeneratedRegex(@"\?\s*-\s+[A-ZА-ЯЁ]|^-\s+(?:Yes|No|Да|Нет)[,.!]")]
+    private static partial Regex HyphenReply();
+
+    // 词条的释义里不会有整句英文；「Grammar 时间介词Complete the table with …」是小标题连着题目。
+    [GeneratedRegex(@"[A-Za-z']{2,} [A-Za-z']+ [A-Za-z']{2,}")]
+    private static partial Regex LatinClause();
 
     [GeneratedRegex(@"^(\d{1,2}[　\s]+)(?!(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\b)(?=[A-ZÀ-ÖА-ЯЁ])([^=＝→⇌]+)$", RegexOptions.Singleline)]
     private static partial Regex ModernBareQuestionLead();
@@ -750,7 +804,7 @@ public sealed partial record ReaderView(
     private static partial Regex ModernStepLead();
 
     // 外语单词表的一条：词　/音标/　释义（允许 * / △ / ▲ 非课标词前缀）。方括号还用来标文献号和「[sic]」，后面接着词性、汉字或到此为止才算音标。
-    [GeneratedRegex(@"^((?:[\*△▲]\s*)?[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .'’()\-]{0,48}[　\s]+)((?:/[^/\[\]\u3400-\u9fff]{1,48}/|\[[^/\[\]\u3400-\u9fff0-9]{1,48}\](?=[　\s]*(?:$|[\u3400-\u9fff（(]|[a-z]{1,5}\.))).*)$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^((?:[\*△▲]\s*)?[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .'’()\-]{0,40}[　\s]+)((?:/[^/\[\]\u3400-\u9fff]{1,48}/|\[[^/\[\]\u3400-\u9fff0-9]{1,48}\](?=[　\s]*(?:$|[\u3400-\u9fff（(]|[a-z]{1,5}\.))).*)$", RegexOptions.Singleline)]
     private static partial Regex ModernWordEntry();
 
     // vocab 栏目带内无音标的英文短语/词条（如 at last　终于；最终、△leave ... alone　不打扰）

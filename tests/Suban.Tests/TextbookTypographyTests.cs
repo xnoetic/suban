@@ -77,6 +77,7 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
         Assert.Equal(("card", "*Expanding Your World", "The Silk Road"), (r3.Kind, r3.Tag, r3.Title));
 
         Assert.Null(ReaderView.ClassifyModernRubric(new Heading("p4", 2, "Project management")));
+        Assert.Null(ReaderView.ClassifyModernRubric(new Heading("p5", 2, "Using Language to learn")));
     }
 
     [Theory]
@@ -144,6 +145,19 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
     [InlineData("A.细胞膜是系统的边界", "choice", "A.")]
     [InlineData("B.“仁”是儒家思想核心", "choice", "B.")]
     [InlineData("1.5 kg 的物体放在水平面上。", "plain", "")]
+    [InlineData("３. 下面的计算对吗？", "q-item", "３. ")]
+    [InlineData("２．在括号里填小数。", "q-item", "２．")]
+    [InlineData("A、組織消費及生產的合作社。", "plain", "")]
+    [InlineData("- 2001年：加入世界贸易组织", "b-item", "- ")]
+    [InlineData("□ 2 hours.", "b-item", "□ ")]
+    [InlineData("• 144", "b-item", "• ")]
+    [InlineData("- 37", "plain", "")]
+    [InlineData("- 7 + 6 - 3 + 6", "plain", "")]
+    [InlineData("- $\\frac{4}{1}$", "foreign", "")]
+    [InlineData("□ + □ = □ （个）", "plain", "")]
+    [InlineData("○ × 9 + 20 = 200", "plain", "")]
+    [InlineData("• • • •", "plain", "")]
+    [InlineData("e.g. I usually practise my English by taking notes / reading books and newspapers /speaking", "foreign", "")]
     [InlineData("e.g. apples and oranges", "foreign", "")]
     [InlineData("△exchange /ɪksˈtʃeɪndʒ/ n. 交换；交流", "word", "△exchange ")]
     [InlineData("▲exchange /ɪksˈtʃeɪndʒ/ n. 交换；交流", "word", "▲exchange ")]
@@ -172,9 +186,27 @@ public sealed partial class TextbookTypographyTests(WebApplicationFactory<Progra
         Assert.Equal(("word", lead, rest), (inVocab.Kind, inVocab.Lead, inVocab.Rest));
         Assert.Equal(text, inVocab.Lead + inVocab.Rest);
 
+        // 小标题连着题目的不是词条
+        Assert.NotEqual("word", ReaderView.ClassifyModernParagraph("Grammar 时间介词Complete the table with in, on or at.", nextIsTable: false, prevIsTable: false, inVocabBand: true).Kind);
+
         // 栏目带外不会把普通无音标英汉混写行误判为单词表条目
         var outside = ReaderView.ClassifyModernParagraph("look forward to 盼望；期待", nextIsTable: false, prevIsTable: false, inVocabBand: false);
         Assert.NotEqual("word", outside.Kind);
+    }
+
+    [Theory]
+    [InlineData("- Where’s the playground?|- It’s behind the sports hall.", "dialogue|dialogue")]
+    [InlineData("- What music do you like?|- I like pop. What about you?", "dialogue|dialogue")]
+    [InlineData("- Has he got any chicken? - No, he hasn’t.", "dialogue")]
+    [InlineData("- There are three giraffes.|- Yes, and there are some zebras.", "dialogue|dialogue")]
+    [InlineData("- A boy meets a girl during a break.|- They talk about the club.", "b-item|b-item")]
+    [InlineData("- Does the writer give reasons?|- Is the ending clear?", "b-item|b-item")]
+    [InlineData("- Where is it?|Listen again.|- It is here.", "b-item|foreign|b-item")]
+    public void HyphenLinesAreDialogueOnlyWhenSomeoneAnswers(string paragraphs, string kinds)
+    {
+        var blocks = paragraphs.Split('|').Select(t => (Block)new Paragraph(t)).ToList();
+        var band = new TextbookBand(blocks);
+        Assert.Equal(kinds, string.Join('|', blocks.Select((_, i) => band.Paragraph(i).Kind)));
     }
 
     [Fact]

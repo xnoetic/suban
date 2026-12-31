@@ -38,7 +38,8 @@ internal sealed class TextbookBand(IReadOnlyList<Block> blocks)
             ((Paragraph)blocks[i]).Text,
             nextIsTable: i + 1 < blocks.Count && blocks[i + 1] is Table,
             prevIsTable: i > 0 && blocks[i - 1] is Table,
-            inVocabBand: inVocab);
+            inVocabBand: inVocab,
+            inHyphenTalk: ReaderView.IsHyphenTalk(blocks, i));
         _paragraphs[i] = (value, inVocab);
         return value;
     }

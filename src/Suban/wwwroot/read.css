@@ -341,7 +341,7 @@ html[data-note-font="serif"] .text.novel p.poem {
   --tb-tint: var(--tint-zhe);
   background: color-mix(in oklch, var(--ground) 42%, var(--paper));
 }
-.text.modern .tb-band.tb-vocab > p:not(.word) {
+.text.modern .tb-band.tb-vocab > p:not(.word, .b-item) {
   text-indent: 0;
   text-align: start;
   line-height: 2.1;
