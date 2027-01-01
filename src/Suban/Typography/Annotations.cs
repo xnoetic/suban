@@ -154,7 +154,9 @@ public sealed record ReaderMeta(
     [property: JsonPropertyName("footnotes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FootnoteDto>? Footnotes = null,
     [property: JsonPropertyName("parallel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ParallelMetaDto? Parallel = null,
     [property: JsonPropertyName("annotationCredit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnnotationCredit = null,
-    [property: JsonPropertyName("inlineNoteName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InlineNoteName = null)
+    [property: JsonPropertyName("inlineNoteName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InlineNoteName = null,
+    [property: JsonPropertyName("annotationModel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnnotationModel = null,
+    [property: JsonPropertyName("annotationVersion"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnnotationVersion = null)
 {
     public string ToSafeJson() => SafeJson.Serialize(VariantsUrl is null
         ? this

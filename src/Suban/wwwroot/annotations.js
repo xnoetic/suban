@@ -32,7 +32,7 @@ if (text && metaEl) {
       <button type="button" class="plain sign shut ann-pop-close" title="关上" aria-label="关上注释"></button>
     </div>
     <div class="ann-pop-body" id="ann-content" aria-live="polite"></div>
-    <p class="ann-credit" hidden></p>
+    <div class="ann-credit" role="note" hidden></div>
     <div class="ann-pop-foot">
       <div class="ann-pop-nav">
         <button type="button" class="plain ann-prev" aria-label="上一条">← 上一条</button>
@@ -112,10 +112,61 @@ if (text && metaEl) {
     return paragraph.textContent;
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const creditText = meta.annotationCredit || '';
+  const creditModel = meta.annotationModel || '';
+  const creditVersion = meta.annotationVersion || '';
+  const hasAnnotationCredit = Boolean(creditText || creditModel || creditVersion);
+
+  if (hasAnnotationCredit) {
+    const label = creditText || [creditModel, creditVersion].filter(Boolean).join(' ');
+    creditEl.setAttribute('aria-label', label);
+    const badge = document.createElement('span');
+    badge.className = 'ann-credit-badge';
+    badge.title = label;
+
+    if (creditModel || creditVersion) {
+      const tag = document.createElement('span');
+      tag.className = 'ann-credit-tag';
+      const mark = document.createElementNS(SVG_NS, 'svg');
+      mark.setAttribute('class', 'ann-credit-mark');
+      mark.setAttribute('viewBox', '0 0 16 16');
+      mark.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', 'M8 1.5C8.45 5.25 10.75 7.55 14.5 8C10.75 8.45 8.45 10.75 8 14.5C7.55 10.75 5.25 8.45 1.5 8C5.25 7.55 7.55 5.25 8 1.5Z');
+      mark.append(path);
+      const tagText = document.createElement('span');
+      tagText.textContent = 'AI';
+      tag.append(mark, tagText);
+      badge.append(tag);
+
+      if (creditModel) {
+        const modelEl = document.createElement('span');
+        modelEl.className = 'ann-credit-model';
+        modelEl.textContent = creditModel;
+        badge.append(modelEl);
+      }
+      if (creditVersion) {
+        const verEl = document.createElement('span');
+        verEl.className = 'ann-credit-ver';
+        verEl.textContent = creditVersion;
+        badge.append(verEl);
+      }
+    } else {
+      badge.classList.add('is-plain');
+      const dot = document.createElement('span');
+      dot.className = 'ann-credit-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const txt = document.createElement('span');
+      txt.className = 'ann-credit-text';
+      txt.textContent = creditText;
+      badge.append(dot, txt);
+    }
+    creditEl.append(badge);
+  }
+
   function showAnnotationCredit(kind) {
-    const credit = kind === 'inote' || kind === 'fnref' ? meta.annotationCredit : '';
-    creditEl.textContent = credit || '';
-    creditEl.hidden = !credit;
+    creditEl.hidden = !((kind === 'inote' || kind === 'fnref') && hasAnnotationCredit);
   }
 
   function renderBody(kind, hostEl) {

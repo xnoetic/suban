@@ -159,7 +159,7 @@ public sealed record ReaderHostOptions
     public string? InlineNoteName { get; init; }
 
     /// <summary>
-    /// 注释由哪个模型生成（如「DeepSeek V4.1 Flash」）。与 <see cref="AnnotationVersion"/> 一起决定弹窗底部的落款。
+    /// 注释由哪个模型生成（如「DeepSeek V4.1 Flash」）。与 <see cref="AnnotationVersion"/> 一起以徽章形式显示在弹窗底部。
     /// </summary>
     public string? AnnotationModel { get; init; }
 
@@ -167,8 +167,8 @@ public sealed record ReaderHostOptions
     public string? AnnotationVersion { get; init; }
 
     /// <summary>
-    /// 注释落款的模板。留空时用「注释由 {model} {version} 生成」；支持 <c>{model}</c> 与 <c>{version}</c> 占位，
-    /// 也可以只写固定文字。模型和版本都留空时不落款。
+    /// 注释落款的自定义文案或模板。留空时按模型与版本排成结构化徽章，完整说明为「注释由 {model} {version} 生成」；
+    /// 填写时支持 <c>{model}</c> 与 <c>{version}</c> 占位，也可以只写固定文字。模型和版本都留空时不落款。
     /// </summary>
     public string? AnnotationCredit { get; init; }
 
@@ -177,7 +177,7 @@ public sealed record ReaderHostOptions
     {
         var namedLayers = GlossName is not null || CommentaryName is not null;
         var inlineNote = string.IsNullOrWhiteSpace(InlineNoteName) ? null : InlineNoteName.Trim();
-        var credit = BuildAnnotationCredit();
+        var (credit, model, version) = BuildAnnotationCredit();
         if (!namedLayers && inlineNote is null && credit is null) return meta;
         if (namedLayers)
         {
@@ -198,28 +198,40 @@ public sealed record ReaderHostOptions
             };
         }
         if (inlineNote is not null) meta = meta with { InlineNoteName = inlineNote };
-        if (credit is not null) meta = meta with { AnnotationCredit = credit };
+        if (credit is not null)
+        {
+            meta = meta with
+            {
+                AnnotationCredit = credit,
+                AnnotationModel = model,
+                AnnotationVersion = version,
+            };
+        }
         return meta;
     }
 
-    private string? BuildAnnotationCredit()
+    private (string? Credit, string? Model, string? Version) BuildAnnotationCredit()
     {
         var model = AnnotationModel?.Trim() ?? "";
         var version = AnnotationVersion?.Trim() ?? "";
         var template = AnnotationCredit?.Trim();
-        if (string.IsNullOrEmpty(template))
+        var isCustom = !string.IsNullOrEmpty(template);
+        if (!isCustom)
         {
-            if (model.Length == 0 && version.Length == 0) return null;
+            if (model.Length == 0 && version.Length == 0) return (null, null, null);
             template = model.Length == 0 ? "注释由版本 {version} 生成"
                 : version.Length == 0 ? "注释由 {model} 生成"
                 : "注释由 {model} {version} 生成";
         }
-        else if (template.Contains("{model}", StringComparison.Ordinal) || template.Contains("{version}", StringComparison.Ordinal))
+        else if (template!.Contains("{model}", StringComparison.Ordinal) || template.Contains("{version}", StringComparison.Ordinal))
         {
-            if (model.Length == 0 && version.Length == 0) return null;
+            if (model.Length == 0 && version.Length == 0) return (null, null, null);
         }
-        var text = template.Replace("{model}", model, StringComparison.Ordinal).Replace("{version}", version, StringComparison.Ordinal);
+        var text = template!.Replace("{model}", model, StringComparison.Ordinal).Replace("{version}", version, StringComparison.Ordinal);
         text = Regex.Replace(text, @"\s{2,}", " ").Trim();
-        return text.Length > 0 ? text : null;
+        if (text.Length == 0) return (null, null, null);
+        return isCustom
+            ? (text, null, null)
+            : (text, model.Length > 0 ? model : null, version.Length > 0 ? version : null);
     }
 }
