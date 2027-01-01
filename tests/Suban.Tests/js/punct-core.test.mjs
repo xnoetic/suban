@@ -60,3 +60,7 @@ test('note markers are placed outside the wrapper, so they never inherit its neg
   assert.match(marks, /el\.matches\('[^']*\bsb-punct\b[^']*'\)/);
   assert.match(source('wwwroot/read.css'), /sb-punct\.tight \{ letter-spacing: -0\.5em; \}/);
 });
+
+test('a parallel translation redrawn once the formula library arrives is tightened again', () => {
+  assert.match(source('wwwroot/parallel.js'), /loadKatex\(\)\.then\([\s\S]*?renderRichText\(container, content, katex\);\s*tighten\(container\);/);
+});

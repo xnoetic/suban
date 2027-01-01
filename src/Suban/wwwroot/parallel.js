@@ -186,6 +186,7 @@ if (text && page && metaEl) {
           loadKatex().then((katex) => {
             if (!katex || !container.isConnected) return;
             renderRichText(container, content, katex);
+            tighten(container); // 公式后到，整段重写过，收紧也要重来
           });
         }
       } else {
