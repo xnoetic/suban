@@ -1,7 +1,7 @@
 // 相邻标点收半字：「》，」「）：「」这样连着的全角标点，系统宋体、楷体不会自己收紧，每对多空出半个字。
 // 每一对的前一个字包一层 <sb-punct>，量过当前字体确实没收、又确实空着半边的，才收回半字。
 // 只加元素不动文字，复制、字位和字数照旧；包好以后不再拆，换字体时只改收不收。
-import { pairsIn, isPair, shouldTighten } from './punct-core.js';
+import { inkSides, pairsIn, isPair, shouldTighten } from './punct-core.js';
 
 const TAG = 'sb-punct';
 const SCOPE = '.page-head h1, .text, .variants, .turn, .toc nav';
@@ -71,7 +71,22 @@ function wrap({ node, at, pair, raw }) {
 
 /* ---- 量字 ---- */
 
-const context = document.createElement('canvas').getContext('2d');
+const CANVAS = 200;
+const ORIGIN = 50; // 画在中间，伸出字框的墨也在画布里
+const canvas = document.createElement('canvas');
+canvas.width = canvas.height = CANVAS;
+const context = canvas.getContext('2d', { willReadFrequently: true });
+
+/** 100px 的一个字，墨迹到字框两边的空白。 */
+function sidesOf(char) {
+  const ink = context.measureText(char);
+  const sides = { left: -ink.actualBoundingBoxLeft, right: ink.width - ink.actualBoundingBoxRight };
+  // Safari 只报伸出字框的墨，没伸出去的一律报成占满整格，这时画出来再量
+  if (Math.abs(sides.left) > 0.01 || Math.abs(sides.right) > 0.01) return sides;
+  context.clearRect(0, 0, CANVAS, CANVAS);
+  context.fillText(char, ORIGIN, 130);
+  return inkSides(context.getImageData(0, 0, CANVAS, CANVAS).data, CANVAS, ORIGIN, ink.width) ?? sides;
+}
 
 function fontOf(el) {
   const style = getComputedStyle(el);
@@ -107,12 +122,8 @@ function measure(font, pairs) {
   context.font = font.canvas;
   if ('lang' in context) context.lang = font.lang || 'inherit';
   const size = (char) => {
-    const ink = context.measureText(char);
-    return {
-      advance: chars.get(char)() - none,
-      left: -ink.actualBoundingBoxLeft / 100,
-      right: (ink.width - ink.actualBoundingBoxRight) / 100,
-    };
+    const { left, right } = sidesOf(char);
+    return { advance: chars.get(char)() - none, left: left / 100, right: right / 100 };
   };
   const result = pairs.map((p, i) => [p, shouldTighten({
     first: p[0], second: p[1], a: size(p[0]), b: size(p[1]), together: couples[i]() - none,

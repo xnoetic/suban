@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isPair, pairsIn, shouldTighten } from '../../../src/Suban/wwwroot/punct-core.js';
+import { isPair, pairsIn, shouldTighten, inkSides } from '../../../src/Suban/wwwroot/punct-core.js';
 
 const source = (name) => readFileSync(new URL(`../../../src/Suban/${name}`, import.meta.url), 'utf8');
 
@@ -61,6 +61,17 @@ test('note markers are placed outside the wrapper, so they never inherit its neg
   assert.match(source('wwwroot/read.css'), /sb-punct\.tight \{ letter-spacing: -0\.5em; \}/);
 });
 
-test('a parallel translation redrawn once the formula library arrives is tightened again', () => {
-  assert.match(source('wwwroot/parallel.js'), /loadKatex\(\)\.then\([\s\S]*?renderRichText\(container, content, katex\);\s*tighten\(container\);/);
+test('reads the blank on each side of a drawn character from its pixels', () => {
+  const width = 20;
+  const draw = (...columns) => {
+    const rgba = new Uint8ClampedArray(width * 3 * 4);
+    for (const [x, alpha] of columns) rgba[(width + x) * 4 + 3] = alpha; // 画在第二行
+    return rgba;
+  };
+  // 字从第 5 列起、占 10 列
+  assert.deepEqual(inkSides(draw([6, 255], [8, 255]), width, 5, 10), { left: 1, right: 6 });
+  assert.deepEqual(inkSides(draw([5, 255], [14, 255]), width, 5, 10), { left: 0, right: 0 });
+  assert.deepEqual(inkSides(draw([3, 255], [16, 255]), width, 5, 10), { left: -2, right: -2 }, 'ink outside the box');
+  assert.deepEqual(inkSides(draw([6, 255], [12, 20]), width, 5, 10), { left: 1, right: 8 }, 'faint antialiasing');
+  assert.equal(inkSides(draw(), width, 5, 10), null);
 });

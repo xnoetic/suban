@@ -33,3 +33,19 @@ export function shouldTighten({ first, second, a, b, together }) {
   if (b.advance < FULL) return false;
   return emptyAfter || (b.left >= EMPTY_SIDE && b.left - b.right >= LOPSIDED);
 }
+
+/**
+ * 从画出来的一个字里量墨迹两边的空白，单位同画布像素。
+ * `rgba` 是每行 `width` 个像素的图，字从 `origin` 画起、占 `advance` 宽。一点墨都没有时返回 null。
+ */
+export function inkSides(rgba, width, origin, advance) {
+  let min = width;
+  let max = -1;
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] < 64) continue; // 边上淡淡的抗锯齿不算墨
+    const x = ((i - 3) / 4) % width;
+    if (x < min) min = x;
+    if (x > max) max = x;
+  }
+  return max < 0 ? null : { left: min - origin, right: origin + advance - max - 1 };
+}
