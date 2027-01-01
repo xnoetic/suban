@@ -102,6 +102,21 @@ public sealed record VolumeAnnotations(
         [],
         []);
 
+    /// <summary>仅由单卷弹出式注释结果构造卷级注解，供不构建全库 <see cref="AnnotationIndex"/> 的宿主直接复用。</summary>
+    public static VolumeAnnotations FromFootnotes(TextbookFootnoteResult fn) =>
+        fn.Footnotes.Count == 0
+            ? Empty
+            : new(
+                fn.SpansByBlockAt,
+                new Dictionary<int, IReadOnlyList<string>>(),
+                [],
+                [],
+                fn.Footnotes,
+                fn.AttachedByAt.Count > 0 ? fn.AttachedByAt : null,
+                fn.StandaloneByAt.Count > 0 ? fn.StandaloneByAt : null,
+                fn.AbsorbedBlockAts.Count > 0 ? fn.AbsorbedBlockAts : null,
+                fn.Sections.Count > 0 ? fn.Sections : null);
+
     private readonly Lazy<PreCompressed> _variantsJson = new(() =>
     {
         var dtos = Variants.Select(v => new VariantDto(
@@ -1076,10 +1091,18 @@ public static partial class InlineHtmlRenderer
         return result ?? (IReadOnlyList<TextSpan>)[];
     }
 
-    public static string RenderVerse(string text, IReadOnlyList<TextSpan> spans, HtmlEncoder encoder, ref int inlineNoteSeq)
+    public static string RenderVerse(
+        string text,
+        IReadOnlyList<TextSpan> spans,
+        HtmlEncoder encoder,
+        ref int inlineNoteSeq,
+        bool allowInlineNotes = true,
+        IReadOnlyDictionary<string, FootnoteItem>? footnotes = null,
+        bool allowRuby = false,
+        string inlineNoteLabel = "原书夹注")
     {
         if (text.Contains('（'))
-            return $"<span>{Render(text, spans, encoder, ref inlineNoteSeq)}</span>";
+            return $"<span>{Render(text, spans, encoder, ref inlineNoteSeq, allowInlineNotes: allowInlineNotes, footnotes: footnotes, allowRuby: allowRuby, inlineNoteLabel: inlineNoteLabel)}</span>";
 
         var clauses = ClauseSplit().Split(text);
         var sb = new StringBuilder(text.Length * 2);
@@ -1089,7 +1112,7 @@ public static partial class InlineHtmlRenderer
             var clause = clauses[i];
             var len = clause.EnumerateRunes().Count();
             var sub = Slice(spans, offset, len, last: i == clauses.Length - 1);
-            sb.Append("<span>").Append(Render(clause, sub, encoder, ref inlineNoteSeq, allowInlineNotes: false)).Append("</span>");
+            sb.Append("<span>").Append(Render(clause, sub, encoder, ref inlineNoteSeq, allowInlineNotes: false, footnotes: footnotes, allowRuby: allowRuby, inlineNoteLabel: inlineNoteLabel)).Append("</span>");
             offset += len;
         }
         return sb.ToString();
@@ -1133,6 +1156,23 @@ public static partial class InlineHtmlRenderer
             cuts.Add(ms.EndRune);
         }
 
+        // 行内弹出旁注/提示（SubKind == "side"）与不和公式/脚注冲突的注音区间优先于普通括号夹注，
+        // 避免古典文体里注音括号与旁注括号永远被 .inote 吞掉。
+        var sideFnSpans = new List<(int Start, int End, TextSpan Span, FootnoteItem? Item)>();
+        foreach (var s in spans)
+        {
+            if (s.Start < 0 || s.End > length || s.Start >= s.End) continue;
+            if (s.Kind != InlineMarkKind.Footnote || s.SubKind != "side") continue;
+            if (sideFnSpans.Any(f => s.Start < f.End && s.End > f.Start)) continue;
+            FootnoteItem? item = null;
+            footnotes?.TryGetValue(s.Id, out item);
+            sideFnSpans.Add((s.Start, s.End, s, item));
+        }
+
+        var validRubies = rubies.Where(r =>
+            !maths.Any(m => r.Start < m.EndRune && r.End > m.StartRune)
+            && !spans.Any(s => s.Start >= 0 && s.End <= length && s.Kind == InlineMarkKind.Footnote && s.End > s.Start && r.Start < s.End && r.End > s.Start)).ToList();
+
         var notes = new List<(int Start, int End)>();
         if (hasParens)
         {
@@ -1142,21 +1182,29 @@ public static partial class InlineHtmlRenderer
                 var end = RuneAt(match.Index + match.Length);
                 // 公式内部的全角括号属于公式本身，不折叠为古籍夹注。
                 if (maths.Any(ms => start < ms.EndRune && end > ms.StartRune)) continue;
+                // 注音括号与弹出旁注括号交给各自渲染，从夹注候选里剔除。
+                if (validRubies.Any(r => start < r.End && end > r.Start)) continue;
+                if (sideFnSpans.Any(f => start < f.End && end > f.Start)) continue;
                 notes.Add((start, end));
                 cuts.Add(start);
                 cuts.Add(end);
             }
         }
 
-        // 教材弹出注释区间（fnref）：按起止位置有序排布，外包于行内公式之外以保持严格树形嵌套。
-        var fnSpans = new List<(int Start, int End, TextSpan Span, FootnoteItem? Item)>();
+        // 弹出注释区间（fnref）：按起止位置有序排布，外包于行内公式之外以保持严格树形嵌套。
+        var fnSpans = new List<(int Start, int End, TextSpan Span, FootnoteItem? Item)>(sideFnSpans);
+        foreach (var f in fnSpans)
+        {
+            cuts.Add(f.Start);
+            cuts.Add(f.End);
+        }
         var marks = new List<(TextSpan Span, int PinAt)>();
         foreach (var s in spans)
         {
             if (s.Start < 0 || s.End > length || s.Start > s.End) continue;
             if (s.Kind == InlineMarkKind.Footnote && s.End > s.Start)
             {
-                // 避免与已收的夹注或教材注释交叉
+                // 避免与已收的夹注或弹出注释交叉
                 if (notes.Any(n => s.Start < n.End && s.End > n.Start)) continue;
                 if (fnSpans.Any(f => s.Start < f.End && s.End > f.Start)) continue;
                 FootnoteItem? item = null;
@@ -1177,7 +1225,7 @@ public static partial class InlineHtmlRenderer
         fnSpans.Sort((a, b) => a.Start.CompareTo(b.Start));
 
         // 注音整个让开夹注、公式和脚注，任何重叠都退回括号原样，不冒交叉嵌套的险。
-        var ruby = new Queue<RubySpan>(rubies.Where(r =>
+        var ruby = new Queue<RubySpan>(validRubies.Where(r =>
             !notes.Any(n => r.Start < n.End && r.End > n.Start)
             && !maths.Any(m => r.Start < m.EndRune && r.End > m.StartRune)
             && !fnSpans.Any(f => r.Start < f.End && r.End > f.Start)));

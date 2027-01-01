@@ -13,6 +13,7 @@ public sealed class DemoLibrary
         var raw = new List<Book>
         {
             BuildClassical(),
+            BuildClassicalNotes(),
             BuildNovel(),
             BuildModern(),
             BuildTextbook(),
@@ -69,6 +70,37 @@ public sealed class DemoLibrary
             Profile = ReadingProfile.Classical,
             Cover = Covers.ForWork("zhuangzi", "庄子", "song"),
             Volumes = [vol with { Blocks = blocks }],
+        };
+    }
+
+    private static Book BuildClassicalNotes()
+    {
+        var md = """
+# 楚中笔记选 卷一
+
+王公筠苍（yún cāng）①，莅任楚中（今湖北地）②。夜闻江声，见浅滩有𬶋（héng），踌躇（chóuchú）良久（提示：可留意注音、夹注与编号注释同段并存）。
+
+（旁注：此段为素版自拟文言例句，用以演示古典文体旁注弹出。）
+
+旁注：独立纯文本旁注同样挂接于前段末尾。
+
+原注：古典文体原有的原注段仍保持古注层展示，不被当作旁注吞掉。
+
+## 注释
+
+① 〔筠苍〕人名表字，示例自拟。
+
+② 〔莅任〕到任就职（旧时官场常用语）。
+""";
+        var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
+        return new Book("biji-demo", "笔记", "楚中笔记选", "素版编", "王公筠苍", "古典文体启用编号弹出式注释、旁注与生僻字 Ruby 注音的示例。", "示例文本")
+        {
+            Era = "清",
+            Original = Script.Hans,
+            Profile = ReadingProfile.Classical,
+            EnableTextbookFootnotes = true,
+            Cover = Covers.ForWork("biji-demo", "楚中笔记选", "song"),
+            Volumes = [vol],
         };
     }
 

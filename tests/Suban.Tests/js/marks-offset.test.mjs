@@ -77,3 +77,46 @@ test('skips collapsed textbook footnote raw marker segments while keeping exact 
   ]);
   assert.deepEqual(parts, [[50, 54], [55, 61]]);
 });
+
+test('keeps exact rune offsets across classical ruby readings, footnotes, and collapsed inline notes', () => {
+  // 原文: "王公筠蒼（yún cāng）①，蒞任楚中（今湖北地）。"
+  // 片段: 王公(0..2) 筠蒼(2..4) （(4..5) yún cāng(5..13) ）(13..14) ①(14..15, hidden) ，蒞任楚中(15..20) （今湖北地）(20..26, hidden) 。(26..27)
+  const baseSegments = [
+    { text: '王公', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '筠蒼', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '（', hidden: false, selFrom: 0, selTo: 0 },
+    { text: 'yún cāng', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '）', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '①', hidden: true, selFrom: 0, selTo: 0 },
+    { text: '，蒞任楚中', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '（今湖北地）', hidden: true, selFrom: 0, selTo: 0 },
+    { text: '。', hidden: false, selFrom: 0, selTo: 0 },
+  ];
+
+  // 1. 只选中注音与脚注之后的「蒞任楚中」，偏移与 PlainText 逐字对齐（16..20）
+  const afterRuby = baseSegments.map((s, i) => (i === 6 ? { ...s, selFrom: 0, selTo: 5 } : s));
+  assert.deepEqual(visiblePartsFromSegments(100, afterRuby), [[116, 120]]);
+
+  // 2. 跨过 ruby（含 <rp> 与 <rt>）、收起的脚注 ① 与收起的夹注选中整句
+  const full = baseSegments.map((s) => ({ ...s, selFrom: 0, selTo: [...s.text].length }));
+  assert.deepEqual(visiblePartsFromSegments(100, full), [
+    [100, 114],
+    [115, 120],
+    [126, 127],
+  ]);
+});
+
+test('keeps exact rune offsets after supplementary-plane CJK ruby readings', () => {
+  // 原文: "見𬶋（héng）①，良久。"
+  // 𬶋 (U+2CD8B) 占 2 个 UTF-16 码元、1 个 Rune: 見(0) 𬶋(1) （(2) héng(3..7) ）(7) ①(8, hidden) ，良久。(9..13)
+  const segments = [
+    { text: '見', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '𬶋', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '（', hidden: false, selFrom: 0, selTo: 0 },
+    { text: 'héng', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '）', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '①', hidden: true, selFrom: 0, selTo: 0 },
+    { text: '，良久。', hidden: false, selFrom: 1, selTo: 3 },
+  ];
+  assert.deepEqual(visiblePartsFromSegments(20, segments), [[30, 32]]);
+});

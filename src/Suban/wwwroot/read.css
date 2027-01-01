@@ -466,6 +466,8 @@ html[data-note-font="serif"] .text.novel p.poem {
   font: 400 0.5em/1.1 var(--sans);
   letter-spacing: 0;
   color: var(--ink-2);
+  text-indent: 0;
+  text-emphasis: none;
 }
 /* 例题的「解：」「证明：」推导步骤 */
 .text.modern p.step { margin-bottom: 0.72em; }

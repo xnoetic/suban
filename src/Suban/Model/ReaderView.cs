@@ -44,6 +44,8 @@ public sealed partial record ReaderView(
         || Blocks.Any(BlockHasMath);
     public bool HasGroupedVolumes => Book.Volumes.Any(v => Split(v.Title).Parent is not null);
     public ReadingProfile Profile => Book.EffectiveProfile;
+    public bool UsesRuby => Book.UsesRuby;
+    public bool UsesTextbookFootnotes => Book.UsesTextbookFootnotes;
     public bool IsModern => Profile == ReadingProfile.ModernProse;
     public bool IsNovel => Profile == ReadingProfile.Novel;
     public bool IsPoetry => Profile == ReadingProfile.Poetry;
@@ -521,7 +523,9 @@ public sealed partial record ReaderView(
     {
         if (book.Excerpt.FirstOrDefault(s => s.Number == number) is not { } s) return null;
         var index = annotations ?? AnnotationIndex.Empty;
-        var volAnn = index.ForVolume(book.Id, s.Volume.Slug);
+        var volAnn = book.IsWork ? VolumeAnnotations.Empty : index.ForVolume(book.Id, s.Volume.Slug);
+        if ((annotations is null || book.IsWork) && book.UsesTextbookFootnotes)
+            volAnn = VolumeAnnotations.FromFootnotes(TextbookFootnotes.Extract(book, s.Volume));
         var pageAnn = SliceForExcerpt(s.Volume, s.Blocks, volAnn);
         var meta = BuildMeta(book, s.Volume, inExcerpt: true, s.Blocks, pageAnn, index);
         return new(book, s.Volume, true, s.Title, s.Volume.Title, $"{book.Url}/full/{s.Volume.Slug}{(s.Anchor is null ? "" : $"#{s.Anchor}")}", s.Blocks,
@@ -534,6 +538,8 @@ public sealed partial record ReaderView(
         if (book.Volumes.FirstOrDefault(v => v.Slug == slug) is not { } v) return null;
         var index = annotations ?? AnnotationIndex.Empty;
         var pageAnn = book.IsWork ? VolumeAnnotations.Empty : index.ForVolume(book.Id, v.Slug);
+        if ((annotations is null || book.IsWork) && book.UsesTextbookFootnotes)
+            pageAnn = VolumeAnnotations.FromFootnotes(TextbookFootnotes.Extract(book, v));
         var meta = BuildMeta(book, v, inExcerpt: false, v.Blocks, pageAnn, index);
         string VolumeUrl(string s) => book.IsWork ? $"{book.Url}/{s}" : $"{book.Url}/full/{s}";
         var url = VolumeUrl(v.Slug);
@@ -627,9 +633,13 @@ public sealed partial record ReaderView(
         }
 
         var isModern = book.EffectiveProfile == ReadingProfile.ModernProse;
+        var allowRuby = book.UsesRuby;
         var authorCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var authorOrder = new List<string>();
         var inlineNoteCount = 0;
+
+        IReadOnlyList<TextSpan> BlockSpans(int blockAt) =>
+            blockAt >= 0 && ann.SpansByBlockAt.TryGetValue(blockAt, out var list) ? list : [];
 
         foreach (var b in blocks)
         {
@@ -641,19 +651,37 @@ public sealed partial record ReaderView(
                     if (string.IsNullOrEmpty(key)) key = "other";
                     if (!authorCounts.ContainsKey(key)) authorOrder.Add(key);
                     authorCounts[key] = authorCounts.GetValueOrDefault(key) + 1;
-                    if (!isModern && key is not ("aside" or "inline_note")) inlineNoteCount += CountInlineParens(n.Text);
+                    if (!isModern && key is not ("aside" or "inline_note"))
+                    {
+                        var labelLen = n.Label.EnumerateRunes().Count();
+                        var sub = labelLen > 0
+                            ? InlineHtmlRenderer.Slice(BlockSpans(n.At), labelLen, n.Text.EnumerateRunes().Count())
+                            : BlockSpans(n.At);
+                        inlineNoteCount += CountInlineParens(n.Text, allowRuby, sub);
+                    }
                     break;
                 case Paragraph p:
-                    if (!isModern) inlineNoteCount += CountInlineParens(p.Text);
+                    if (!isModern && (p.At < 0 || !ann.AbsorbedSet.Contains(p.At)))
+                        inlineNoteCount += CountInlineParens(p.Text, allowRuby, BlockSpans(p.At));
                     break;
                 case Verse v:
-                    if (!isModern) inlineNoteCount += CountInlineParens(v.Text);
+                    if (!isModern && (v.At < 0 || !ann.AbsorbedSet.Contains(v.At)))
+                        inlineNoteCount += CountInlineParens(v.Text, allowRuby, BlockSpans(v.At));
                     break;
                 case Table t:
-                    if (!isModern)
+                    if (!isModern && (t.At < 0 || !ann.AbsorbedSet.Contains(t.At)))
+                    {
+                        var tableSpans = BlockSpans(t.At);
+                        var offset = 0;
                         foreach (var row in t.Rows)
                             foreach (var cell in row)
-                                inlineNoteCount += CountInlineParens(cell);
+                            {
+                                var len = cell.EnumerateRunes().Count();
+                                var sub = InlineHtmlRenderer.Slice(tableSpans, offset, len, last: false, separatorAfter: true);
+                                inlineNoteCount += CountInlineParens(cell, allowRuby, sub);
+                                offset += len + 1;
+                            }
+                    }
                     break;
             }
         }
@@ -670,11 +698,11 @@ public sealed partial record ReaderView(
         var footnoteLayerCount = fnList.Count(f => f.Layer == "footnote");
         var marginItems = fnList.Where(f => f.Layer == "margin").ToList();
         if (footnoteLayerCount > 0)
-            layers.Add(new LayerInfo("footnote", "课下注释", "zhe", footnoteLayerCount, IsAuthor: false));
+            layers.Add(new LayerInfo("footnote", isModern ? "课下注释" : "注释", "zhe", footnoteLayerCount, IsAuthor: false));
         if (marginItems.Count > 0)
         {
             var marginLabel = marginItems.All(f => f.Kind == "tip") ? "学习提示"
-                : marginItems.All(f => f.Kind == "margin") ? "教材旁注"
+                : marginItems.All(f => f.Kind == "margin") ? (isModern ? "教材旁注" : "旁注")
                 : "旁注提示";
             layers.Add(new LayerInfo("margin", marginLabel, "dai", marginItems.Count, IsAuthor: false));
         }
@@ -710,8 +738,38 @@ public sealed partial record ReaderView(
         return new ReaderMeta(book.Id, volumeSlug, inExcerpt, layers, variantDtos, xrefDtos, ann.Variants.Count, variantsUrl, footnoteDtos, parallel);
     }
 
-    private static int CountInlineParens(string text) =>
-        text.Contains('（') ? InlineParenCount().Count(text) : 0;
+    private static int CountInlineParens(string text, bool allowRuby, IReadOnlyList<TextSpan> spans)
+    {
+        if (!text.Contains('（')) return 0;
+        var rubies = allowRuby ? RubySyntax.FindSpans(text) : [];
+        var hasSideFn = spans.Any(s => s.Kind == InlineMarkKind.Footnote && s.SubKind == "side" && s.End > s.Start);
+        if (rubies.Count == 0 && !hasSideFn)
+            return InlineParenCount().Count(text);
+
+        int[]? offsets = null;
+        if (text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0)
+        {
+            offsets = new int[text.EnumerateRunes().Count() + 1];
+            var i = 0;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                offsets[i + 1] = offsets[i] + rune.Utf16SequenceLength;
+                i++;
+            }
+        }
+        int RuneAt(int pos) => offsets is null ? pos : Array.BinarySearch(offsets, pos);
+
+        var count = 0;
+        foreach (Match m in InlineParenCount().Matches(text))
+        {
+            var start = RuneAt(m.Index);
+            var end = RuneAt(m.Index + m.Length);
+            if (rubies.Any(r => start < r.End && end > r.Start)) continue;
+            if (hasSideFn && spans.Any(s => s.Kind == InlineMarkKind.Footnote && s.SubKind == "side" && start < s.End && end > s.Start)) continue;
+            count++;
+        }
+        return count;
+    }
 
     [GeneratedRegex("（[^（）]+）")]
     private static partial Regex InlineParenCount();

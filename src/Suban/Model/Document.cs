@@ -79,6 +79,24 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
         : Subject is "小说" or "小說" ? ReadingProfile.Novel
         : ReadingProfile.Classical;
 
+    /// <summary>
+    /// 是否启用编号脚注、旁注与「注释」节弹出式注释。
+    /// 为 null 时沿用默认规则（非书稿的现代、民国书目自动启用）；设为 true 或 false 时显式覆盖。
+    /// </summary>
+    public bool? EnableTextbookFootnotes { get; init; }
+
+    /// <summary>本书实际是否启用编号脚注与弹出式注释。</summary>
+    public bool UsesTextbookFootnotes => EnableTextbookFootnotes ?? (!IsWork && Era is "现代" or "民国");
+
+    /// <summary>
+    /// 是否对正文中的括号注音（拼音/振假名）启用 &lt;ruby&gt; 排版。
+    /// 为 null 时默认启用，仅命中合法注音时才排 ruby，其余全角括号照常作夹注；设为 false 时显式关闭。
+    /// </summary>
+    public bool? EnableRuby { get; init; }
+
+    /// <summary>本书实际是否启用括号注音（&lt;ruby&gt;）。</summary>
+    public bool UsesRuby => EnableRuby ?? true;
+
     public required BookCover Cover { get; init; }
     public IReadOnlyList<Placement> Placements { get; init; } = [];
 

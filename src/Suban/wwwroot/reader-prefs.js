@@ -26,6 +26,8 @@ if (trigger && text) {
   let prefs = readPrefs();
   applyPrefsToRoot(root, prefs);
 
+  const noteLabel = text.classList.contains('modern') || (text.querySelector('.fnref') && !text.querySelector('.inote')) ? '注释' : '夹注';
+
   // 构建版式面板（兼容原生 [popover] 与旧版 Safari 的 .open 双轨）
   const panel = document.createElement('section');
   panel.id = 'prefs-panel';
@@ -76,8 +78,8 @@ if (trigger && text) {
         </div>
       </div>
       <div class="prefs-row">
-        <span>${text.classList.contains('modern') ? '注释' : '夹注'}</span>
-        <div class="prefs-seg" role="group" aria-label="${text.classList.contains('modern') ? '注释呈现' : '夹注呈现'}">
+        <span>${noteLabel}</span>
+        <div class="prefs-seg" role="group" aria-label="${noteLabel}呈现">
           <button type="button" data-pref="noteMode" data-val="popup">弹窗</button>
           <button type="button" data-pref="noteMode" data-val="long" title="超过八字的夹注弹出">仅长注</button>
           <button type="button" data-pref="noteMode" data-val="inline">行内</button>
