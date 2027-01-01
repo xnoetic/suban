@@ -4,6 +4,7 @@
 import { getReaderMeta } from './reader-meta.js';
 import { keepPlace } from './reader-ui.js';
 import { countRunes } from './marks-offset.js';
+import { tighten } from './punct.js';
 import { hasKatexAssets, loadKatex, renderRichText } from './math-render.js';
 import { alignSentencePairs, columnRatios, normalizeMobileMode, normalizeProfile, shouldDefaultParallel, splitParallelTitle, stripExplicitBreaks } from './parallel-core.js';
 
@@ -185,6 +186,7 @@ if (text && page && metaEl) {
           loadKatex().then((katex) => {
             if (!katex || !container.isConnected) return;
             renderRichText(container, content, katex);
+            tighten(container); // 公式后到，整段重写过，收紧也要重来
           });
         }
       } else {
@@ -655,6 +657,7 @@ if (text && page && metaEl) {
         text.append(footEl);
       }
 
+      tighten(...page.querySelectorAll('.par-head-title, .par-cell-tr, .par-heading-secondary, .par-secondary, .par-il'));
       applyVisualVars();
     }
 
