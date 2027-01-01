@@ -152,7 +152,9 @@ public sealed record ReaderMeta(
     [property: JsonPropertyName("variantsCount")] int VariantsCount = 0,
     [property: JsonPropertyName("variantsUrl"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VariantsUrl = null,
     [property: JsonPropertyName("footnotes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FootnoteDto>? Footnotes = null,
-    [property: JsonPropertyName("parallel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ParallelMetaDto? Parallel = null)
+    [property: JsonPropertyName("parallel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ParallelMetaDto? Parallel = null,
+    [property: JsonPropertyName("annotationCredit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnnotationCredit = null,
+    [property: JsonPropertyName("inlineNoteName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InlineNoteName = null)
 {
     public string ToSafeJson() => SafeJson.Serialize(VariantsUrl is null
         ? this

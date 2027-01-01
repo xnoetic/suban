@@ -604,6 +604,26 @@ html[data-note-font="serif"] .ann-inote-text { font-family: var(--serif); }
 .ann-xref-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin-top: 0.75rem; }
 .ann-xref-links a { display: inline-flex; align-items: center; min-height: 2.25rem; font-size: 0.875rem; color: var(--ink-dai); }
 
+.ann-credit {
+  margin: 0;
+  padding: 0.25rem 1rem 0.4375rem;
+  color: var(--ink-2);
+  font: 0.75rem/1.5 var(--sans);
+  letter-spacing: 0.02em;
+  text-align: end;
+  text-wrap: balance;
+}
+.ann-credit:not([hidden])::before {
+  content: "";
+  display: inline-block;
+  width: 0.3125rem;
+  height: 0.3125rem;
+  margin-inline-end: 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  vertical-align: 0.16em;
+  opacity: 0.65;
+}
 .ann-pop-foot {
   display: flex;
   align-items: center;

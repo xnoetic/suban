@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Html;
 
 namespace Suban;
@@ -152,24 +153,73 @@ public sealed record ReaderHostOptions
     /// <summary>页面级块局部视图覆写表，优先级高于通过 <see cref="SubanServiceExtensions.AddSubanBlockViews"/> 注册的全局映射。</summary>
     public BlockViewOverrides? BlockViews { get; init; }
 
-    /// <summary>把两层在本站的名字写进交给脚本的卷页元数据；没有改名时原样返回。</summary>
+    /// <summary>
+    /// 夹注这一层在弹窗里叫什么（如「注释」）。留空时仍写「原书夹注」。
+    /// </summary>
+    public string? InlineNoteName { get; init; }
+
+    /// <summary>
+    /// 注释由哪个模型生成（如「DeepSeek V4.1 Flash」）。与 <see cref="AnnotationVersion"/> 一起决定弹窗底部的落款。
+    /// </summary>
+    public string? AnnotationModel { get; init; }
+
+    /// <summary>注释模型的版本（如「1214」或日期）。</summary>
+    public string? AnnotationVersion { get; init; }
+
+    /// <summary>
+    /// 注释落款的模板。留空时用「注释由 {model} {version} 生成」；支持 <c>{model}</c> 与 <c>{version}</c> 占位，
+    /// 也可以只写固定文字。模型和版本都留空时不落款。
+    /// </summary>
+    public string? AnnotationCredit { get; init; }
+
+    /// <summary>把两层在本站的名字、注释落款与夹注名写进交给脚本的卷页元数据；都没有设置时原样返回。</summary>
     internal ReaderMeta Rename(ReaderMeta meta)
     {
-        if (GlossName is null && CommentaryName is null) return meta;
-        return meta with
+        var namedLayers = GlossName is not null || CommentaryName is not null;
+        var inlineNote = string.IsNullOrWhiteSpace(InlineNoteName) ? null : InlineNoteName.Trim();
+        var credit = BuildAnnotationCredit();
+        if (!namedLayers && inlineNote is null && credit is null) return meta;
+        if (namedLayers)
         {
-            Layers = [.. meta.Layers.Select(l => l.Key switch
+            meta = meta with
             {
-                "gloss" when GlossName is not null => l with { Label = GlossName },
-                "commentary" when CommentaryName is not null => l with { Label = CommentaryName },
-                _ => l,
-            })],
-            Parallel = GlossName is null || meta.Parallel is null ? meta.Parallel : meta.Parallel with
-            {
-                Tracks = [.. meta.Parallel.Tracks.Select(t => t.FromGloss
-                    ? t with { Label = GlossName, Source = ParallelTracks.IsDefaultGlossSource(t.Source) ? "" : t.Source }
-                    : t)],
-            },
-        };
+                Layers = [.. meta.Layers.Select(l => l.Key switch
+                {
+                    "gloss" when GlossName is not null => l with { Label = GlossName },
+                    "commentary" when CommentaryName is not null => l with { Label = CommentaryName },
+                    _ => l,
+                })],
+                Parallel = GlossName is null || meta.Parallel is null ? meta.Parallel : meta.Parallel with
+                {
+                    Tracks = [.. meta.Parallel.Tracks.Select(t => t.FromGloss
+                        ? t with { Label = GlossName, Source = ParallelTracks.IsDefaultGlossSource(t.Source) ? "" : t.Source }
+                        : t)],
+                },
+            };
+        }
+        if (inlineNote is not null) meta = meta with { InlineNoteName = inlineNote };
+        if (credit is not null) meta = meta with { AnnotationCredit = credit };
+        return meta;
+    }
+
+    private string? BuildAnnotationCredit()
+    {
+        var model = AnnotationModel?.Trim() ?? "";
+        var version = AnnotationVersion?.Trim() ?? "";
+        var template = AnnotationCredit?.Trim();
+        if (string.IsNullOrEmpty(template))
+        {
+            if (model.Length == 0 && version.Length == 0) return null;
+            template = model.Length == 0 ? "注释由版本 {version} 生成"
+                : version.Length == 0 ? "注释由 {model} 生成"
+                : "注释由 {model} {version} 生成";
+        }
+        else if (template.Contains("{model}", StringComparison.Ordinal) || template.Contains("{version}", StringComparison.Ordinal))
+        {
+            if (model.Length == 0 && version.Length == 0) return null;
+        }
+        var text = template.Replace("{model}", model, StringComparison.Ordinal).Replace("{version}", version, StringComparison.Ordinal);
+        text = Regex.Replace(text, @"\s{2,}", " ").Trim();
+        return text.Length > 0 ? text : null;
     }
 }

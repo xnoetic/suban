@@ -60,6 +60,44 @@ public sealed class ReaderHostOptionsTests(WebApplicationFactory<Program> factor
     }
 
     [Fact]
+    public async Task AnnotationCreditAndInlineNoteNameReachTheReaderMeta()
+    {
+        var html = await Page("/read/sushi-ci/dielianhua");
+        Assert.Contains("\"annotationCredit\":\"注释由 示例模型 v1 生成\"", html);
+        Assert.Contains("\"inlineNoteName\":\"注释\"", html);
+    }
+
+    [Fact]
+    public void AnnotationCreditFillsGenericPlaceholdersAndCanBeOverridden()
+    {
+        var meta = new ReaderMeta("b", "1", false, [], [], []);
+        var authored = new ReaderHostOptions
+        {
+            AnnotationModel = "DeepSeek V4.1 Flash",
+            AnnotationVersion = "1214",
+            InlineNoteName = " 注释 ",
+        }.Rename(meta);
+        Assert.Equal("注释由 DeepSeek V4.1 Flash 1214 生成", authored.AnnotationCredit);
+        Assert.Equal("注释", authored.InlineNoteName);
+        Assert.Contains("\"annotationCredit\":\"注释由 DeepSeek V4.1 Flash 1214 生成\"", authored.ToSafeJson());
+
+        var custom = new ReaderHostOptions
+        {
+            AnnotationCredit = "校注 · {model}（{version}）",
+            AnnotationModel = "某模型",
+            AnnotationVersion = "v2",
+        }.Rename(meta);
+        Assert.Equal("校注 · 某模型（v2）", custom.AnnotationCredit);
+
+        var fixedText = new ReaderHostOptions { AnnotationCredit = "本站自注" }.Rename(meta);
+        Assert.Equal("本站自注", fixedText.AnnotationCredit);
+
+        var blank = new ReaderHostOptions { AnnotationCredit = "由 {model} 生成" }.Rename(meta);
+        Assert.Null(blank.AnnotationCredit);
+        Assert.Same(meta, ReaderHostOptions.Default.Rename(meta));
+    }
+
+    [Fact]
     public void RenamingAlsoCoversTheParallelTrackMadeFromTheGloss()
     {
         ParallelTrackDto Track(string slug, string source, bool fromGloss) =>
