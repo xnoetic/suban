@@ -113,8 +113,8 @@ html[data-reader-chrome] .reading .account {
   padding: 0;
   border-radius: 50%;
   color: var(--ink-2);
-  opacity: 0.52;
-  transition: opacity 180ms var(--move), color 160ms var(--move);
+  opacity: 0.66; /* 叠上纸色后仍不低于 3:1，再淡图标就认不出了 */
+  transition: opacity 180ms var(--move), translate 180ms var(--move), color 160ms var(--move);
 }
 .chrome-toggle::before {
   content: "";
@@ -157,7 +157,8 @@ html[data-reader-chrome] .reading .account {
 html[data-reader-chrome="open"] .chrome-toggle { opacity: 0; pointer-events: none; }
 @media (pointer: coarse), (hover: none) {
   .chrome-toggle { opacity: 0.68; }
-  .chrome-toggle.is-quiet { opacity: 0.28; }
+  /* 触屏往下读时整枚收走，不留淡影压着字；往回滑再出来 */
+  .chrome-toggle.is-quiet:not(:focus-visible), .chrome-toggle.is-quiet ~ .flow-toggle:not(:focus-visible) { translate: 0 calc(-100% - 1rem); opacity: 0; pointer-events: none; }
 }
 @media print {
   .chrome-zone, .chrome-toggle, .incense, .incense-handle { display: none !important; }
@@ -705,6 +706,8 @@ html[data-note-font="serif"] .text.novel p.poem {
 .turn a { display: grid; font: 1.5rem/1.5 var(--serif); text-decoration: none; transition: color 160ms var(--move); }
 .turn a:hover { color: var(--accent-text); }
 .turn small { font: 0.875rem/1.5 var(--sans); color: var(--ink-2); }
+/* 章回小说的回目是对句：目录与上下回在两个半句之间换行，不把词拆开；一行实在放不下半句时才从中断开 */
+.reader:has(.text.novel) :is(.toc nav a, .turn a > span) { word-break: keep-all; overflow-wrap: anywhere; }
 .turn .turn-group { font: 0.9375rem/1.45 var(--serif); color: var(--ink-2); }
 .turn [rel="next"] { margin-left: auto; text-align: right; }
 
