@@ -55,17 +55,19 @@ public sealed record TextbookFootnoteResult(
 }
 
 /// <summary>
-/// 现代教材弹出式注释抽取器（仅作用于现代/民国书目，完全不影响传统古籍）：
-/// 1. 作用域化「### 注释 / #### 注释」节：把正文与标题里的 ①–㊿ / ❶–❿ / [1]–[999] 记号与下方释义一一配对，折叠原注释节（保留 DOM 与字位）；
+/// 编号脚注与弹出式注释抽取器（默认作用于非书稿的现代/民国书目，亦可通过 <see cref="Book.EnableTextbookFootnotes"/> 为古典、小说等文体显式启用或关闭）：
+/// 1. 作用域化「## 注释 / ### 注释 / #### 注释」节：把正文与标题里的 ①–㊿ / ❶–❿ / [1]–[999] 记号与下方释义一一配对，折叠原注释节（保留 DOM 与字位）；
 /// 2. 局部编号脚注与选学星号注：配对文内记号与紧随其后的（注①：…）/（旁注 ❶：…）/ ① 证明从略… / （注：标有 * 的内容…）；
-/// 3. 教材旁注与学习提示：把行内与独立的（旁注：…）/（提示：…）/ 旁注：… / 思考（旁注）：… 挂接为弹出注释（保留 KaTeX 公式与零字位偏移）。
+/// 3. 旁注与学习提示：把行内与独立的（旁注：…）/（提示：…）/ 旁注：… / 思考（旁注）：… 挂接为弹出注释（保留 KaTeX 公式与零字位偏移）。
 /// </summary>
 public static partial class TextbookFootnotes
 {
     public static TextbookFootnoteResult Extract(Book book, Volume volume)
     {
-        if (book.IsWork || book.Era is not ("现代" or "民国"))
+        if (!book.UsesTextbookFootnotes)
             return TextbookFootnoteResult.Empty;
+
+        var isModern = book.EffectiveProfile == ReadingProfile.ModernProse;
 
         var blocks = volume.Blocks;
         if (blocks.Count == 0)
@@ -105,14 +107,26 @@ public static partial class TextbookFootnotes
             if (blocks[hi] is not Heading noteHeading || noteHeading.At < 0) continue;
             if (!IsFootnoteHeading(noteHeading.Text)) continue;
 
-            // 所属篇/节范围：向上找到最近的上一级标题（含该标题本身），直到本「注释」标题之前
+            // 所属篇/节范围：向上找到最近的上一级标题，且绝不越过前一个已吸收的「注释」节；
+            // 同时记录紧邻的同级非注释标题，多篇合卷（## 篇一 + ## 篇二 + ## 注释）时优先在当前同级节内就近配对。
             var scopeStart = 0;
+            var peerStart = -1;
             for (var k = hi - 1; k >= 0; k--)
             {
-                if (blocks[k] is Heading prevH && prevH.Level < noteHeading.Level)
+                if (sectionBlockIndices.Contains(k))
                 {
-                    scopeStart = k;
+                    scopeStart = k + 1;
                     break;
+                }
+                if (blocks[k] is Heading prevH)
+                {
+                    if (prevH.Level < noteHeading.Level)
+                    {
+                        scopeStart = k;
+                        break;
+                    }
+                    if (peerStart < 0 && prevH.Level == noteHeading.Level && !IsFootnoteHeading(prevH.Text))
+                        peerStart = k;
                 }
             }
 
@@ -127,7 +141,7 @@ public static partial class TextbookFootnotes
                 }
             }
 
-            // 提取本节内的每条编号释义
+            // 提取本节内的每条编号释义（支持按空行分块，也支持单换行连写多条 ①…\n②… 及条内多行续写）
             var defs = new Dictionary<string, (int BlockIndex, int BlockAt, string? Lemma, string Body)>(StringComparer.Ordinal);
             var defOrder = new List<string>();
             var lastDefIdx = hi;
@@ -135,21 +149,64 @@ public static partial class TextbookFootnotes
             {
                 var raw = BlockBodyText(blocks[k]);
                 if (string.IsNullOrEmpty(raw) || blocks[k].At < 0) continue;
-                var m = NumberedDefLine().Match(raw);
-                if (!m.Success) continue;
-                var key = m.Groups[1].Value;
-                var rest = m.Groups[2].Value.Trim();
-                if (rest.Length == 0) continue;
-                var (lemma, body) = SplitLemma(rest);
-                if (!defs.ContainsKey(key))
+                var blockMatched = false;
+                string? curKey = null;
+                List<string>? curLines = null;
+
+                void FlushDef()
                 {
-                    defs[key] = (k, blocks[k].At, lemma, body);
-                    defOrder.Add(key);
+                    if (curKey is null || curLines is null) return;
+                    var rest = string.Join('\n', curLines).Trim();
+                    if (rest.Length > 0)
+                    {
+                        var (lemma, body) = SplitLemma(rest);
+                        if (!defs.ContainsKey(curKey))
+                        {
+                            defs[curKey] = (k, blocks[k].At, lemma, body);
+                            defOrder.Add(curKey);
+                        }
+                        blockMatched = true;
+                    }
+                    curKey = null;
+                    curLines = null;
                 }
-                lastDefIdx = k;
+
+                foreach (var line in raw.Split('\n'))
+                {
+                    var m = NumberedDefLine().Match(line);
+                    if (m.Success)
+                    {
+                        FlushDef();
+                        curKey = m.Groups[1].Value;
+                        curLines = [m.Groups[2].Value];
+                    }
+                    else if (curLines is not null)
+                    {
+                        curLines.Add(line);
+                    }
+                }
+                FlushDef();
+                if (blockMatched) lastDefIdx = k;
             }
 
             if (defs.Count == 0) continue;
+
+            // 若紧邻上方存在同级篇题（如 ## 考亭 … ## 注释），先记录该同级节内已出现的记号，避免跨篇误吸前篇同号；
+            // 该同级节未出现的记号（如 ## 一 … ① … ## 二 … ② … ## 注释）仍允许回溯到上级范围配对。
+            HashSet<string>? peerKeys = null;
+            if (peerStart > scopeStart)
+            {
+                peerKeys = new HashSet<string>(StringComparer.Ordinal);
+                for (var bi = peerStart; bi < hi; bi++)
+                {
+                    if (sectionBlockIndices.Contains(bi) || blocks[bi].At < 0) continue;
+                    var pText = Library.PlainText(blocks[bi]);
+                    if (string.IsNullOrEmpty(pText)) continue;
+                    foreach (Match pm in MarkerToken().Matches(pText))
+                        if (defs.ContainsKey(pm.Value)) peerKeys.Add(pm.Value);
+                }
+                if (peerKeys.Count == 0) peerKeys = null;
+            }
 
             // 在 [scopeStart, hi) 内扫描全部匹配到的内文/标题记号
             var fnIdByKey = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -160,12 +217,12 @@ public static partial class TextbookFootnotes
                 if (sectionBlockIndices.Contains(bi)) continue;
                 var blk = blocks[bi];
                 if (blk.At < 0) continue;
-                if (blk is Paragraph para && MathSyntax.IsDisplayBlock(para.Text)) continue;
+                if (isModern && blk is Paragraph para && MathSyntax.IsDisplayBlock(para.Text)) continue;
 
                 var text = Library.PlainText(blk);
                 if (string.IsNullOrEmpty(text)) continue;
 
-                var maths = MathSyntax.FindSpans(text);
+                var maths = isModern ? MathSyntax.FindSpans(text) : [];
                 var runeMap = BuildRuneMap(text);
                 var isHeading = blk is Heading;
                 var isTable = blk is Table;
@@ -174,6 +231,7 @@ public static partial class TextbookFootnotes
                 {
                     var key = m.Value;
                     if (!defs.TryGetValue(key, out var def)) continue;
+                    if (bi < peerStart && peerKeys is not null && peerKeys.Contains(key)) continue;
 
                     var startRune = runeMap.RuneAt(m.Index);
                     var endRune = runeMap.RuneAt(m.Index + m.Length);
@@ -226,7 +284,7 @@ public static partial class TextbookFootnotes
             if (sectionBlockIndices.Contains(i)) continue;
             var blk = blocks[i];
             if (blk.At < 0 || absorbedAts.Contains(blk.At)) continue;
-            if (blk is not (Paragraph or Note)) continue;
+            if (blk is not (Paragraph or Note or Stanza or DramaCue or DramaLine)) continue;
 
             var text = Library.PlainText(blk);
             if (string.IsNullOrEmpty(text)) continue;
@@ -265,7 +323,7 @@ public static partial class TextbookFootnotes
                 var prefix = localNum.Groups[1].Success ? localNum.Groups[1].Value : localNum.Groups[4].Value;
                 var marker = localNum.Groups[2].Success ? localNum.Groups[2].Value : localNum.Groups[5].Value;
                 var body = (localNum.Groups[3].Success ? localNum.Groups[3].Value : localNum.Groups[6].Value).Trim();
-                if (body.Length > 0 && TryFindPrecedingMarker(blocks, i, marker, sectionBlockIndices, absorbedAts,
+                if (body.Length > 0 && TryFindPrecedingMarker(blocks, i, marker, sectionBlockIndices, absorbedAts, isModern,
                     out var targetBlk, out var mStart, out var mEnd))
                 {
                     var isMargin = prefix.Contains("旁", StringComparison.Ordinal);
@@ -278,7 +336,7 @@ public static partial class TextbookFootnotes
                         Tone: isMargin ? "dai" : "zhe",
                         Marker: marker,
                         DisplayMark: FormatDisplayMark(marker),
-                        Label: isMargin ? "教材旁注" : "注释",
+                        Label: isMargin ? (isModern ? "教材旁注" : "旁注") : "注释",
                         Badge: marker,
                         Lemma: lemma,
                         Body: cleanBody,
@@ -298,7 +356,7 @@ public static partial class TextbookFootnotes
                 var body = bareNum.Groups[2].Value.Trim();
                 if (body.Length > 0
                     && !LooksLikeNextSequentialItem(blocks, i, marker)
-                    && TryFindPrecedingMarker(blocks, i, marker, sectionBlockIndices, absorbedAts,
+                    && TryFindPrecedingMarker(blocks, i, marker, sectionBlockIndices, absorbedAts, isModern,
                         out var targetBlk, out var mStart, out var mEnd, requireNotFormulaRef: true))
                 {
                     var fnId = NextId();
@@ -334,14 +392,15 @@ public static partial class TextbookFootnotes
             var text = Library.PlainText(blk);
             if (string.IsNullOrEmpty(text)) continue;
 
-            // 3a. 整段独立的旁注 / 提示 / 注释（括号或纯文本开头）
-            if (blk is Paragraph or Note
-                && TryParseStandaloneSideNote(text, out var kind, out var displayMark, out var label, out var badge, out var body))
+            // 3a. 整段独立的旁注 / 提示 / 注释（括号或纯文本开头）；非现代文体中显式带注家题签的「原注：」仍保留为古注段
+            if (blk is Paragraph or Note or Stanza or DramaCue or DramaLine
+                && (isModern || blk is not Note { Label.Length: > 0 })
+                && TryParseStandaloneSideNote(text, isModern, out var kind, out var displayMark, out var label, out var badge, out var body))
             {
                 // 若以冒号结尾且紧接块级公式或表格（如 05-5 例 7 半角公式旁注），保留原位展开以免孤立下段公式
                 if ((body.EndsWith('：') || body.EndsWith(':'))
                     && i + 1 < blocks.Count
-                    && (blocks[i + 1] is Table || (blocks[i + 1] is Paragraph np && MathSyntax.IsDisplayBlock(np.Text))))
+                    && (blocks[i + 1] is Table || (isModern && blocks[i + 1] is Paragraph np && MathSyntax.IsDisplayBlock(np.Text))))
                 {
                     continue;
                 }
@@ -374,7 +433,7 @@ public static partial class TextbookFootnotes
             // 3b. 正文段内的行内括号注释（如 `……请说明理由。（提示：…$t$…）`）
             if (text.Contains('（'))
             {
-                var maths = MathSyntax.FindSpans(text);
+                var maths = isModern ? MathSyntax.FindSpans(text) : [];
                 var runeMap = BuildRuneMap(text);
                 foreach (Match m in InlineSideNote().Matches(text))
                 {
@@ -390,7 +449,7 @@ public static partial class TextbookFootnotes
                     var noteBody = m.Groups[3].Value.Trim();
                     if (noteBody.Length == 0) continue;
 
-                    var (skind, sMark, sLabel, sBadge) = ClassifySideTag(rawTag, numTag);
+                    var (skind, sMark, sLabel, sBadge) = ClassifySideTag(rawTag, numTag, isModern);
                     var fnId = NextId();
                     var tone = skind == "note" ? "zhe" : "dai";
                     var layer = skind == "note" ? "footnote" : "margin";
@@ -429,18 +488,26 @@ public static partial class TextbookFootnotes
     internal static bool LooksLikeNote(string text) =>
         (LocalNumberedNote().IsMatch(text) && HasBalancedFullParens(text))
         || BareLocalFootnote().IsMatch(text)
-        || TryParseStandaloneSideNote(text, out _, out _, out _, out _, out _);
+        || TryParseStandaloneSideNote(text, isModern: true, out _, out _, out _, out _, out _);
 
     private static bool IsFootnoteHeading(string text)
     {
         var t = text.Trim();
-        return t is "注释" or "註釋" or "课下注释" or "課下註釋" or "课文注释" or "課文註釋";
+        return t is "注释" or "註釋" or "注釋"
+            or "课下注释" or "課下註釋" or "課下注釋"
+            or "课文注释" or "課文註釋" or "課文注釋"
+            or "注解" or "註解" or "词注" or "詞註" or "詞注"
+            or "Notes" or "Footnotes";
     }
 
     private static string BlockBodyText(Block b) => b switch
     {
         Paragraph p => p.Text,
+        Verse v => v.Text,
         Note n => n.Label + n.Text,
+        Stanza st => Library.PlainText(st),
+        DramaCue dc => dc.Text,
+        DramaLine dl => Library.PlainText(dl),
         _ => "",
     };
 
@@ -513,7 +580,7 @@ public static partial class TextbookFootnotes
 
     private static bool TryFindPrecedingMarker(
         IReadOnlyList<Block> blocks, int fromIndex, string marker,
-        HashSet<int> sectionBlockIndices, HashSet<int> absorbedAts,
+        HashSet<int> sectionBlockIndices, HashSet<int> absorbedAts, bool isModern,
         out Block? target, out int startRune, out int endRune,
         bool requireNotFormulaRef = false)
     {
@@ -532,10 +599,10 @@ public static partial class TextbookFootnotes
             }
             if (blk is not (Paragraph or Note or Verse or Stanza or DramaCue or DramaLine)) continue;
             scanned++;
-            if (blk is Paragraph p && MathSyntax.IsDisplayBlock(p.Text)) continue;
+            if (isModern && blk is Paragraph p && MathSyntax.IsDisplayBlock(p.Text)) continue;
 
             var text = Library.PlainText(blk);
-            var maths = MathSyntax.FindSpans(text);
+            var maths = isModern ? MathSyntax.FindSpans(text) : [];
             var map = BuildRuneMap(text);
             // 从后往前找最近的匹配，更贴近本条局部脚注
             for (var pos = text.LastIndexOf(marker, StringComparison.Ordinal); pos >= 0;
@@ -581,7 +648,7 @@ public static partial class TextbookFootnotes
     }
 
     private static bool TryParseStandaloneSideNote(
-        string text, out string kind, out string displayMark, out string label, out string? badge, out string body)
+        string text, bool isModern, out string kind, out string displayMark, out string label, out string? badge, out string body)
     {
         kind = displayMark = label = body = "";
         badge = null;
@@ -595,7 +662,7 @@ public static partial class TextbookFootnotes
             var numTag = m.Groups[2].Value.Trim();
             body = m.Groups[3].Value.Trim();
             if (body.Length == 0) return false;
-            (kind, displayMark, label, badge) = ClassifySideTag(rawTag, numTag);
+            (kind, displayMark, label, badge) = ClassifySideTag(rawTag, numTag, isModern);
             return true;
         }
 
@@ -611,20 +678,26 @@ public static partial class TextbookFootnotes
             body = body[1..].TrimStart();
         }
         if (body.Length == 0) return false;
-        (kind, displayMark, label, badge) = ClassifySideTag(pTag, pNum);
+        (kind, displayMark, label, badge) = ClassifySideTag(pTag, pNum, isModern);
         return true;
     }
 
-    private static (string Kind, string DisplayMark, string Label, string? Badge) ClassifySideTag(string rawTag, string numTag)
+    private static (string Kind, string DisplayMark, string Label, string? Badge) ClassifySideTag(string rawTag, string numTag, bool isModern)
     {
         var cleanNum = string.IsNullOrEmpty(numTag) ? null : numTag;
         if (rawTag.Contains("思考", StringComparison.Ordinal))
-            return ("margin", "思考", "教材旁注", cleanNum is null ? "思考" : $"思考 {cleanNum}");
+            return ("margin", "思考", isModern ? "教材旁注" : "旁注", cleanNum is null ? "思考" : $"思考 {cleanNum}");
         if (rawTag.Contains("旁", StringComparison.Ordinal))
-            return ("margin", cleanNum is null ? "旁注" : $"旁注 {cleanNum}", "教材旁注", cleanNum);
+            return ("margin", cleanNum is null ? "旁注" : $"旁注 {cleanNum}", isModern ? "教材旁注" : "旁注", cleanNum);
         if (rawTag.Contains("提示", StringComparison.Ordinal) || rawTag.Contains("贴士", StringComparison.Ordinal) || rawTag.Contains("貼士", StringComparison.Ordinal))
             return ("tip", "提示", "学习提示", cleanNum);
-        return ("note", cleanNum is null ? "注" : $"注 {cleanNum}", "教材注释", cleanNum);
+        if (rawTag.Contains("原", StringComparison.Ordinal))
+            return ("note", cleanNum is null ? "原注" : $"原注 {cleanNum}", "原注", cleanNum);
+        if (rawTag.Contains("译", StringComparison.Ordinal) || rawTag.Contains("譯", StringComparison.Ordinal))
+            return ("note", cleanNum is null ? "译注" : $"译注 {cleanNum}", "译注", cleanNum);
+        if (rawTag.Contains("编", StringComparison.Ordinal) || rawTag.Contains("編", StringComparison.Ordinal))
+            return ("note", cleanNum is null ? "编者注" : $"编者注 {cleanNum}", "编者注", cleanNum);
+        return ("note", cleanNum is null ? "注" : $"注 {cleanNum}", isModern ? "教材注释" : "注释", cleanNum);
     }
 
     private static Block? FindAttachmentTarget(
@@ -673,9 +746,9 @@ public static partial class TextbookFootnotes
     private const string CircledClass = @"\u2460-\u2473\u3251-\u325F\u32B1-\u32BF";
     private const string SolidClass = @"\u2776-\u277F";
     private const string MarkerPattern = $@"(?:[{CircledClass}{SolidClass}]|\[[1-9]\d{{0,2}}\])";
-    private const string SideTagPattern = @"(?:思考（旁[注註]）|旁[注註]|旁批|学[习習]提示|小[贴貼]士|温馨提示|提示|原[注註]|[编編]者[注註]|[译譯][注註]|[注註])";
+    private const string SideTagPattern = @"(?:思考（旁[注註]）|旁[注註]|旁批|[学學][习習]提示|小[贴貼]士|[温溫]馨提示|提示|原[注註]|[编編]者[注註]|[译譯][注註]|[注註])";
 
-    [GeneratedRegex($@"^({MarkerPattern})(?:\s+|(?=〔|［))(.+)$", RegexOptions.Singleline)]
+    [GeneratedRegex($@"^({MarkerPattern})(?:\s+|(?![{CircledClass}{SolidClass}\[]))(.+)$", RegexOptions.Singleline)]
     private static partial Regex NumberedDefLine();
 
     [GeneratedRegex(MarkerPattern)]

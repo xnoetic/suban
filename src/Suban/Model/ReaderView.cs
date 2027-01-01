@@ -44,6 +44,8 @@ public sealed partial record ReaderView(
         || Blocks.Any(BlockHasMath);
     public bool HasGroupedVolumes => Book.Volumes.Any(v => Split(v.Title).Parent is not null);
     public ReadingProfile Profile => Book.EffectiveProfile;
+    public bool UsesRuby => Book.UsesRuby;
+    public bool UsesTextbookFootnotes => Book.UsesTextbookFootnotes;
     public bool IsModern => Profile == ReadingProfile.ModernProse;
     public bool IsNovel => Profile == ReadingProfile.Novel;
     public bool IsPoetry => Profile == ReadingProfile.Poetry;
@@ -521,7 +523,9 @@ public sealed partial record ReaderView(
     {
         if (book.Excerpt.FirstOrDefault(s => s.Number == number) is not { } s) return null;
         var index = annotations ?? AnnotationIndex.Empty;
-        var volAnn = index.ForVolume(book.Id, s.Volume.Slug);
+        var volAnn = book.IsWork ? VolumeAnnotations.Empty : index.ForVolume(book.Id, s.Volume.Slug);
+        if ((annotations is null || ReferenceEquals(annotations, AnnotationIndex.Empty) || book.IsWork || !string.IsNullOrEmpty(book.Waiting)) && book.UsesTextbookFootnotes)
+            volAnn = VolumeAnnotations.FromFootnotes(TextbookFootnotes.Extract(book, s.Volume));
         var pageAnn = SliceForExcerpt(s.Volume, s.Blocks, volAnn);
         var meta = BuildMeta(book, s.Volume, inExcerpt: true, s.Blocks, pageAnn, index);
         return new(book, s.Volume, true, s.Title, s.Volume.Title, $"{book.Url}/full/{s.Volume.Slug}{(s.Anchor is null ? "" : $"#{s.Anchor}")}", s.Blocks,
@@ -534,6 +538,8 @@ public sealed partial record ReaderView(
         if (book.Volumes.FirstOrDefault(v => v.Slug == slug) is not { } v) return null;
         var index = annotations ?? AnnotationIndex.Empty;
         var pageAnn = book.IsWork ? VolumeAnnotations.Empty : index.ForVolume(book.Id, v.Slug);
+        if ((annotations is null || ReferenceEquals(annotations, AnnotationIndex.Empty) || book.IsWork || !string.IsNullOrEmpty(book.Waiting)) && book.UsesTextbookFootnotes)
+            pageAnn = VolumeAnnotations.FromFootnotes(TextbookFootnotes.Extract(book, v));
         var meta = BuildMeta(book, v, inExcerpt: false, v.Blocks, pageAnn, index);
         string VolumeUrl(string s) => book.IsWork ? $"{book.Url}/{s}" : $"{book.Url}/full/{s}";
         var url = VolumeUrl(v.Slug);
@@ -554,6 +560,8 @@ public sealed partial record ReaderView(
         var spansByAt = new Dictionary<int, IReadOnlyList<TextSpan>>();
         var caseIdsByAt = new Dictionary<int, IReadOnlyList<string>>();
         var attachedByAt = new Dictionary<int, IReadOnlyList<string>>();
+        var standaloneByAt = new Dictionary<int, string>();
+        var fullBlockAts = new HashSet<int>();
         var usedVariantIds = new HashSet<string>(StringComparer.Ordinal);
         var usedXrefIds = new HashSet<string>(StringComparer.Ordinal);
         var usedFootnoteIds = new HashSet<string>(StringComparer.Ordinal);
@@ -576,8 +584,16 @@ public sealed partial record ReaderView(
                 foreach (var id in attIds) usedFootnoteIds.Add(id);
             }
 
+            if (volAnn.StandaloneMap.TryGetValue(b.At, out var stId))
+            {
+                standaloneByAt[b.At] = stId;
+                usedFootnoteIds.Add(stId);
+            }
+
             // 找到包含本节选段的完整卷原段，并平移子区间偏移
             var host = volPlaced.FirstOrDefault(x => x.Block.At <= b.At && x.End >= b.At + len);
+            if (host.Block is not null && host.Block.At == b.At && host.End == b.At + len)
+                fullBlockAts.Add(b.At);
             if (host.Block is null || !volAnn.SpansByBlockAt.TryGetValue(host.Block.At, out var hostSpans)) continue;
             var sliced = InlineHtmlRenderer.Slice(hostSpans, b.At - host.Block.At, len);
             if (sliced.Count == 0) continue;
@@ -593,9 +609,28 @@ public sealed partial record ReaderView(
         var variants = volAnn.Variants.Where(v => usedVariantIds.Contains(v.Id)).ToList();
         var xrefs = volAnn.CrossRefs.Where(x => usedXrefIds.Contains(x.Id)).ToList();
         var footnotes = volAnn.FootnoteList.Where(f => usedFootnoteIds.Contains(f.Id)).ToList();
+        var absorbedAts = new HashSet<int>();
+        foreach (var stAt in standaloneByAt.Keys)
+            if (fullBlockAts.Contains(stAt)) absorbedAts.Add(stAt);
+        foreach (var fn in footnotes)
+            if (fn.SourceBlockAt >= 0 && fullBlockAts.Contains(fn.SourceBlockAt) && volAnn.AbsorbedSet.Contains(fn.SourceBlockAt))
+                absorbedAts.Add(fn.SourceBlockAt);
+        var sections = new List<FootnoteSection>();
+        foreach (var sec in volAnn.SectionList)
+        {
+            if (!fullBlockAts.Contains(sec.HeadingAt) || !fullBlockAts.Contains(sec.LastBlockAt)) continue;
+            if (!footnotes.Any(f => f.SourceBlockAt >= sec.HeadingAt && f.SourceBlockAt <= sec.LastBlockAt)) continue;
+            sections.Add(sec);
+            foreach (var at in fullBlockAts)
+                if (at >= sec.HeadingAt && at <= sec.LastBlockAt && volAnn.AbsorbedSet.Contains(at))
+                    absorbedAts.Add(at);
+        }
         return new VolumeAnnotations(spansByAt, caseIdsByAt, variants, xrefs,
             footnotes.Count > 0 ? footnotes : null,
-            attachedByAt.Count > 0 ? attachedByAt : null);
+            attachedByAt.Count > 0 ? attachedByAt : null,
+            standaloneByAt.Count > 0 ? standaloneByAt : null,
+            absorbedAts.Count > 0 ? absorbedAts : null,
+            sections.Count > 0 ? sections : null);
     }
 
     private static ReaderMeta BuildMeta(
@@ -627,9 +662,13 @@ public sealed partial record ReaderView(
         }
 
         var isModern = book.EffectiveProfile == ReadingProfile.ModernProse;
+        var allowRuby = book.UsesRuby;
         var authorCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var authorOrder = new List<string>();
         var inlineNoteCount = 0;
+
+        IReadOnlyList<TextSpan> BlockSpans(int blockAt) =>
+            blockAt >= 0 && ann.SpansByBlockAt.TryGetValue(blockAt, out var list) ? list : [];
 
         foreach (var b in blocks)
         {
@@ -637,23 +676,44 @@ public sealed partial record ReaderView(
             {
                 case Note n:
                     if (n.At >= 0 && ann.AbsorbedSet.Contains(n.At)) break;
-                    var key = string.IsNullOrEmpty(n.AuthorKey) ? Annotations.AuthorKeyOf(n.Label) : n.AuthorKey;
+                    var hasLabel = !string.IsNullOrEmpty(n.Label);
+                    var key = !string.IsNullOrEmpty(n.AuthorKey) ? n.AuthorKey
+                        : hasLabel ? Annotations.AuthorKeyOf(n.Label)
+                        : "inline_note";
                     if (string.IsNullOrEmpty(key)) key = "other";
                     if (!authorCounts.ContainsKey(key)) authorOrder.Add(key);
                     authorCounts[key] = authorCounts.GetValueOrDefault(key) + 1;
-                    if (!isModern && key is not ("aside" or "inline_note")) inlineNoteCount += CountInlineParens(n.Text);
+                    if (!isModern && hasLabel && key is not ("aside" or "inline_note"))
+                    {
+                        var labelLen = n.Label.EnumerateRunes().Count();
+                        var sub = labelLen > 0
+                            ? InlineHtmlRenderer.Slice(BlockSpans(n.At), labelLen, n.Text.EnumerateRunes().Count())
+                            : BlockSpans(n.At);
+                        inlineNoteCount += CountInlineParens(n.Text, allowRuby, sub);
+                    }
                     break;
                 case Paragraph p:
-                    if (!isModern) inlineNoteCount += CountInlineParens(p.Text);
+                    if (!isModern && (p.At < 0 || !ann.AbsorbedSet.Contains(p.At)))
+                        inlineNoteCount += CountInlineParens(p.Text, allowRuby, BlockSpans(p.At));
                     break;
                 case Verse v:
-                    if (!isModern) inlineNoteCount += CountInlineParens(v.Text);
+                    if (!isModern && (v.At < 0 || !ann.AbsorbedSet.Contains(v.At)))
+                        inlineNoteCount += CountInlineParens(v.Text, allowRuby, BlockSpans(v.At));
                     break;
                 case Table t:
-                    if (!isModern)
+                    if (!isModern && (t.At < 0 || !ann.AbsorbedSet.Contains(t.At)))
+                    {
+                        var tableSpans = BlockSpans(t.At);
+                        var offset = 0;
                         foreach (var row in t.Rows)
                             foreach (var cell in row)
-                                inlineNoteCount += CountInlineParens(cell);
+                            {
+                                var len = cell.EnumerateRunes().Count();
+                                var sub = InlineHtmlRenderer.Slice(tableSpans, offset, len, last: false, separatorAfter: true);
+                                inlineNoteCount += CountInlineParens(cell, allowRuby, sub);
+                                offset += len + 1;
+                            }
+                    }
                     break;
             }
         }
@@ -670,11 +730,11 @@ public sealed partial record ReaderView(
         var footnoteLayerCount = fnList.Count(f => f.Layer == "footnote");
         var marginItems = fnList.Where(f => f.Layer == "margin").ToList();
         if (footnoteLayerCount > 0)
-            layers.Add(new LayerInfo("footnote", "课下注释", "zhe", footnoteLayerCount, IsAuthor: false));
+            layers.Add(new LayerInfo("footnote", isModern ? "课下注释" : "注释", "zhe", footnoteLayerCount, IsAuthor: false));
         if (marginItems.Count > 0)
         {
             var marginLabel = marginItems.All(f => f.Kind == "tip") ? "学习提示"
-                : marginItems.All(f => f.Kind == "margin") ? "教材旁注"
+                : marginItems.All(f => f.Kind == "margin") ? (isModern ? "教材旁注" : "旁注")
                 : "旁注提示";
             layers.Add(new LayerInfo("margin", marginLabel, "dai", marginItems.Count, IsAuthor: false));
         }
@@ -710,8 +770,38 @@ public sealed partial record ReaderView(
         return new ReaderMeta(book.Id, volumeSlug, inExcerpt, layers, variantDtos, xrefDtos, ann.Variants.Count, variantsUrl, footnoteDtos, parallel);
     }
 
-    private static int CountInlineParens(string text) =>
-        text.Contains('（') ? InlineParenCount().Count(text) : 0;
+    private static int CountInlineParens(string text, bool allowRuby, IReadOnlyList<TextSpan> spans)
+    {
+        if (!text.Contains('（')) return 0;
+        var rubies = allowRuby ? RubySyntax.FindSpans(text) : [];
+        var hasSideFn = spans.Any(s => s.Kind == InlineMarkKind.Footnote && s.SubKind == "side" && s.End > s.Start);
+        if (rubies.Count == 0 && !hasSideFn)
+            return InlineParenCount().Count(text);
+
+        int[]? offsets = null;
+        if (text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0)
+        {
+            offsets = new int[text.EnumerateRunes().Count() + 1];
+            var i = 0;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                offsets[i + 1] = offsets[i] + rune.Utf16SequenceLength;
+                i++;
+            }
+        }
+        int RuneAt(int pos) => offsets is null ? pos : Array.BinarySearch(offsets, pos);
+
+        var count = 0;
+        foreach (Match m in InlineParenCount().Matches(text))
+        {
+            var start = RuneAt(m.Index);
+            var end = RuneAt(m.Index + m.Length);
+            if (rubies.Any(r => start < r.End && end > r.Start)) continue;
+            if (hasSideFn && spans.Any(s => s.Kind == InlineMarkKind.Footnote && s.SubKind == "side" && start < s.End && end > s.Start)) continue;
+            count++;
+        }
+        return count;
+    }
 
     [GeneratedRegex("（[^（）]+）")]
     private static partial Regex InlineParenCount();

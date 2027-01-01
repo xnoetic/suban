@@ -303,6 +303,7 @@ html[data-note-font="serif"] .text.novel p.poem {
 .text.modern h2:not(.sec-num) { padding-bottom: 0.34em; border-bottom: 1px solid var(--paper-edge); }
 /* 分段标题（h3）：收束紧凑的素笺题签，双阶底色配细朱／金竖脊，一眼区别于正文宋体 */
 .text h3.sec-num, .text.modern h3:not(.sec-num) { display: flex; align-items: stretch; width: fit-content; max-width: 100%; margin: 2.15em 0 0.72em; border: 1px solid var(--paper-edge); border-color: color-mix(in oklch, var(--accent-text) 22%, var(--paper-edge)); border-inline-start: 2.5px solid var(--accent-text); border-radius: 2px 4px 4px 2px; background: var(--slip); background: color-mix(in oklch, var(--accent) 4%, var(--slip)); font: 600 0.84em/1.42 var(--sans); letter-spacing: 0.02em; overflow: hidden; }
+.text :is(h2, h3, h4):has(ruby) { line-height: 1.8; overflow: visible; }
 .text.modern h3:not(.sec-num) { padding: 0.22em 0.72em 0.22em 0.6em; color: var(--ink); color: color-mix(in oklch, var(--ink) 84%, var(--accent-text)); }
 .text h3.sec-num .sec-no { flex: none; display: inline-flex; align-items: center; padding: 0.22em 0.5em 0.22em 0.46em; background: var(--mark-bg); background: color-mix(in oklch, var(--accent) 12%, var(--slip)); border-inline-end: 1px solid var(--paper-edge); border-inline-end-color: color-mix(in oklch, var(--accent-text) 18%, var(--paper-edge)); color: var(--accent-text); font: 600 0.88em/1.35 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", var(--sans); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .text h3.sec-num .sec-title { min-width: 0; padding: 0.22em 0.72em 0.22em 0.58em; color: var(--ink); color: color-mix(in oklch, var(--ink) 84%, var(--accent-text)); overflow-wrap: break-word; text-wrap: balance; }
@@ -462,10 +463,12 @@ html[data-note-font="serif"] .text.novel p.poem {
 .text .quote-raw { display: none; }
 /* 括号注音排到字上：括号与读音仍是原文，复制和划线都带着 */
 .text ruby { ruby-align: center; }
+.text :is(rt, rp, .inote, .fnref, .vref-omit) { text-emphasis: none; }
 .text rt {
   font: 400 0.5em/1.1 var(--sans);
   letter-spacing: 0;
   color: var(--ink-2);
+  text-indent: 0;
 }
 /* 例题的「解：」「证明：」推导步骤 */
 .text.modern p.step { margin-bottom: 0.72em; }
@@ -643,7 +646,7 @@ html[data-note-font="serif"] .text.novel p.poem {
 :is(.text, .sample-text) :is(.inote-pin, .fnref-pin, .fn-section-toggle, .vref-pin, .xref-pin) { display: none; }
 /* 被注的原文，像朱笔那样逐字加圈 */
 .text .verse { font-size: 1.5em; font-weight: 600; line-height: 1.9; margin-bottom: 1.2em; text-align: start; }
-.verse > span { display: inline-block; text-emphasis: open circle var(--accent-text); text-emphasis-position: under right; }
+.verse > span:not(.fnref) { display: inline-block; text-emphasis: open circle var(--accent-text); text-emphasis-position: under right; }
 .text .note { font-size: 0.86em; color: var(--ink-2); }
 /* 诸家古注降格分家排布，与顶格经文层次分明 */
 .text .comment { padding-inline-start: 1.5em; margin-bottom: 1.15em; font-size: 0.88em; line-height: 2; color: var(--ink-2); color: color-mix(in oklch, var(--ink) 82%, var(--paper)); }

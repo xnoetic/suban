@@ -74,6 +74,15 @@ export function visiblePartsFromSegments(blockAt, segments) {
   return mergeParts(parts);
 }
 
+/**
+ * 若原生选区起止端点落在已渲染公式（.math-render）或注音上标（rt / rp）内部，
+ * 吸附到外层完整原子节点（.math / ruby），避免截出半边括号（如 `筠蒼（yún cāng` 缺右括号）。
+ */
+export function snapAtomBoundary(startEl, endEl) {
+  const snap = (el) => el?.closest?.('.math-render')?.closest?.('.math') ?? el?.closest?.('rt, rp')?.closest?.('ruby') ?? null;
+  return { startAtom: snap(startEl), endAtom: snap(endEl) };
+}
+
 /** 整卷删去网页残符后，只有同字体的旧引文在附近唯一完全吻合，才挪动原有划线。 */
 export function recoverMark(mark, volume, lang, quote) {
   if (mark?.volume !== volume || mark.lang !== lang || !mark.text || !mark.parts?.length) return mark;

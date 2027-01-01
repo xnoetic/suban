@@ -72,9 +72,9 @@ html[data-parallel="on"] :is(.flow-toggle, .open-flow) { display: none; }
 
   /* ---- 断页：标题跟着下文；图和命例整块走，按页高收；表格按行断开，太宽的才留在原地滑 ---- */
   html[data-flow="page"] .text { orphans: 1; widows: 1; }
-  /* 带夹注的经文整段包在一个 inline-block 里，高过一页就断不开 */
-  html[data-flow="page"] .verse > span:only-child { display: inline; }
-  html[data-flow="page"] .verse > span:has(.inote) { display: inline; }
+  /* 带括号（夹注、注音或旁注）的经文整段包在一个 inline-block 里，高过一页就断不开 */
+  html[data-flow="page"] .verse > span:not(.fnref):only-of-type { display: inline; }
+  html[data-flow="page"] .verse > span:has(.inote, ruby, .fnref) { display: inline; }
   html[data-flow="page"] .text p[data-at] { text-wrap: wrap; } /* pretty 在 Safari 里每行留短一截，两端对齐一拉就松 */
   html[data-flow="page"] .page-head { margin-bottom: 2.25rem; break-inside: avoid; }
   html[data-flow="page"] .text :is(h2, h3, h4, .table-caption, .poem-lead),

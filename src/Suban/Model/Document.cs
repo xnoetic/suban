@@ -79,6 +79,24 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
         : Subject is "小说" or "小說" ? ReadingProfile.Novel
         : ReadingProfile.Classical;
 
+    /// <summary>
+    /// 是否启用编号脚注、旁注与「注释」节弹出式注释。
+    /// 为 null 时沿用默认规则（非书稿的现代、民国书目自动启用）；设为 true 或 false 时显式覆盖。
+    /// </summary>
+    public bool? EnableTextbookFootnotes { get; init; }
+
+    /// <summary>本书实际是否启用编号脚注与弹出式注释。</summary>
+    public bool UsesTextbookFootnotes => EnableTextbookFootnotes ?? (!IsWork && Era is "现代" or "民国");
+
+    /// <summary>
+    /// 是否对正文中的括号注音（拼音/振假名）启用 &lt;ruby&gt; 排版。
+    /// 为 null 时默认启用，仅命中合法注音时才排 ruby，其余全角括号照常作夹注；设为 false 时显式关闭。
+    /// </summary>
+    public bool? EnableRuby { get; init; }
+
+    /// <summary>本书实际是否启用括号注音（&lt;ruby&gt;）。</summary>
+    public bool UsesRuby => EnableRuby ?? true;
+
     public required BookCover Cover { get; init; }
     public IReadOnlyList<Placement> Placements { get; init; } = [];
 
@@ -433,9 +451,9 @@ public sealed partial class Library
         book = Commentaries.Attach(book, texts);
         book = ParallelTracks.Attach(book, texts);
 
-        // 门面句子的分句是我们加的，底本中间可能有标点，也可能没有。
+        // 门面句子的分句是我们加的，底本中间可能有标点或括号注音，也可能没有。
         var phrase = new Regex(string.Join(@"\W*", book.Phrase.Split('　').SelectMany(p => p.EnumerateRunes()).Select(r => Regex.Escape(r.ToString()))));
-        if (!book.Volumes.SelectMany(v => v.Blocks).Select(PlainText).Any(phrase.IsMatch))
+        if (!book.Volumes.SelectMany(v => v.Blocks).Select(b => StripRubyReadings(PlainText(b), book.UsesRuby)).Any(phrase.IsMatch))
             throw new InvalidDataException($"《{book.Title}》里没有「{book.Phrase}」这一句。");
 
         if (texts.TryGetValue($"{book.Id}/excerpt.md", out var excerpt))
@@ -528,6 +546,23 @@ public sealed partial class Library
     }
 
     public static string PlainText(Block b) => TextFormat.PlainText(b);
+
+    private static string StripRubyReadings(string text, bool usesRuby)
+    {
+        if (!usesRuby || !text.Contains('（')) return text;
+        var rubies = RubySyntax.FindSpans(text);
+        if (rubies.Count == 0) return text;
+        var runes = text.EnumerateRunes().ToArray();
+        var sb = new StringBuilder(text.Length);
+        var ri = 0;
+        for (var i = 0; i < runes.Length; i++)
+        {
+            while (ri < rubies.Count && rubies[ri].End <= i) ri++;
+            if (ri < rubies.Count && i >= rubies[ri].Open && i < rubies[ri].End) continue;
+            sb.Append(runes[i]);
+        }
+        return sb.ToString();
+    }
 
     [GeneratedRegex(@"^## (\d+)\. (.+)$", RegexOptions.Multiline)]
     private static partial Regex SectionHead();

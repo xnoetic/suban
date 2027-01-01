@@ -44,7 +44,7 @@ public sealed class Finder
 
     // 单独写成一个方法：字串用到时才算，在那以前它记着这里的全部变量。写在上面会把上一份也记住，历次换下来的旧书目就都收不回来了。
     private static Entry Unread(Book book, Volume volume, ScriptTables scripts) =>
-        new(book, volume, new(() => LettersOf(volume.Plain, scripts, null)));
+        new(book, volume, new(() => LettersOf(volume.Plain, scripts, null, book.UsesRuby)));
 
     private Finder(Finder all, Func<string, bool> sees) => (_scripts, _books, _byBook, _sees) = (all._scripts, all._books, all._byBook, sees);
 
@@ -60,20 +60,25 @@ public sealed class Finder
     {
         var original = volume.Plain;
         var at = new List<int>(original.Length);
-        var letters = LettersOf(original, scripts, at);
+        var letters = LettersOf(original, scripts, at, book.UsesRuby);
         return new(book, volume, [.. original.EnumerateRunes()], letters, [.. at]);
     }
 
     // 全库检索时不为每卷临时生成三套数组。只在需要定位原字时记录简体字串的 UTF-16 偏移。
-    private static string LettersOf(string original, ScriptTables scripts, List<int>? at)
+    // 开启括号注音时略过 [Open..End) 里的拼音/假名，避免词中注音切断原词检索、互引与校记定位，原文字位偏移丝毫不变。
+    private static string LettersOf(string original, ScriptTables scripts, List<int>? at, bool skipRuby)
     {
+        var rubies = skipRuby && original.Contains('（') ? RubySyntax.FindSpans(original) : [];
         var plain = scripts.Convert(original, Script.Hans).EnumerateRunes();
         var letters = new StringBuilder(original.Length);
         var i = -1;
+        var ri = 0;
         foreach (var rune in original.EnumerateRunes())
         {
             i++;
             if (!plain.MoveNext()) throw new InvalidDataException("简繁换字丢失原文字位。");
+            while (ri < rubies.Count && rubies[ri].End <= i) ri++;
+            if (ri < rubies.Count && i >= rubies[ri].Open && i < rubies[ri].End) continue;
             if (!Rune.IsLetterOrDigit(rune)) continue;
             letters.Append(plain.Current);
             if (at is not null)

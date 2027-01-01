@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { visiblePartsFromSegments, mergeParts, recoverMark } from '../../../src/Suban/wwwroot/marks-offset.js';
+import { visiblePartsFromSegments, mergeParts, recoverMark, snapAtomBoundary } from '../../../src/Suban/wwwroot/marks-offset.js';
 
 test('skips hidden inline-note raw segments while preserving exact character offsets after it', () => {
   // 原文: "大便反鞕（音硬下同），名曰陰結也。"
@@ -76,4 +76,84 @@ test('skips collapsed textbook footnote raw marker segments while keeping exact 
     { text: '，湘江北去。', hidden: false, selFrom: 0, selTo: 6 },
   ]);
   assert.deepEqual(parts, [[50, 54], [55, 61]]);
+});
+
+test('keeps exact rune offsets across classical ruby readings, footnotes, and collapsed inline notes', () => {
+  // 原文: "王公筠蒼（yún cāng）①，蒞任楚中（今湖北地）。"
+  // 片段: 王公(0..2) 筠蒼(2..4) （(4..5) yún cāng(5..13) ）(13..14) ①(14..15, hidden) ，蒞任楚中(15..20) （今湖北地）(20..26, hidden) 。(26..27)
+  const baseSegments = [
+    { text: '王公', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '筠蒼', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '（', hidden: false, selFrom: 0, selTo: 0 },
+    { text: 'yún cāng', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '）', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '①', hidden: true, selFrom: 0, selTo: 0 },
+    { text: '，蒞任楚中', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '（今湖北地）', hidden: true, selFrom: 0, selTo: 0 },
+    { text: '。', hidden: false, selFrom: 0, selTo: 0 },
+  ];
+
+  // 1. 只选中注音与脚注之后的「蒞任楚中」，偏移与 PlainText 逐字对齐（16..20）
+  const afterRuby = baseSegments.map((s, i) => (i === 6 ? { ...s, selFrom: 0, selTo: 5 } : s));
+  assert.deepEqual(visiblePartsFromSegments(100, afterRuby), [[116, 120]]);
+
+  // 2. 跨过 ruby（含 <rp> 与 <rt>）、收起的脚注 ① 与收起的夹注选中整句
+  const full = baseSegments.map((s) => ({ ...s, selFrom: 0, selTo: [...s.text].length }));
+  assert.deepEqual(visiblePartsFromSegments(100, full), [
+    [100, 114],
+    [115, 120],
+    [126, 127],
+  ]);
+});
+
+test('keeps exact rune offsets after supplementary-plane CJK ruby readings', () => {
+  // 原文: "見𬶋（héng）①，良久。"
+  // 𬶋 (U+2CD8B) 占 2 个 UTF-16 码元、1 个 Rune: 見(0) 𬶋(1) （(2) héng(3..7) ）(7) ①(8, hidden) ，良久。(9..13)
+  const segments = [
+    { text: '見', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '𬶋', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '（', hidden: false, selFrom: 0, selTo: 0 },
+    { text: 'héng', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '）', hidden: false, selFrom: 0, selTo: 0 },
+    { text: '①', hidden: true, selFrom: 0, selTo: 0 },
+    { text: '，良久。', hidden: false, selFrom: 1, selTo: 3 },
+  ];
+  assert.deepEqual(visiblePartsFromSegments(20, segments), [[30, 32]]);
+});
+
+test('snapAtomBoundary snaps selection endpoints inside <rt>/<rp> or .math-render to enclosing atom', () => {
+  function el(tag, cls, parent = null) {
+    const classes = new Set((cls || '').split(/\s+/).filter(Boolean));
+    const node = {
+      tag: tag.toLowerCase(),
+      parentElement: parent,
+      matches(sel) {
+        return sel.split(',').some((raw) => {
+          const s = raw.trim();
+          return s.startsWith('.') ? classes.has(s.slice(1)) : node.tag === s;
+        });
+      },
+      closest(sel) {
+        for (let cur = node; cur; cur = cur.parentElement) {
+          if (cur.matches(sel)) return cur;
+        }
+        return null;
+      },
+    };
+    return node;
+  }
+
+  const p = el('p');
+  const ruby = el('ruby', '', p);
+  const rt = el('rt', '', ruby);
+  const rp = el('rp', '', ruby);
+  const math = el('span', 'math math-inline', p);
+  const mathRender = el('span', 'math-render', math);
+  const katexLeaf = el('span', 'mord', mathRender);
+
+  // 鼠标拖拽若停在 <rt> 或 <rp> 上，起止端点吸附到完整 <ruby>，避免截出缺右括号的 `筠蒼（yún cāng`
+  assert.deepEqual(snapAtomBoundary(p, rt), { startAtom: null, endAtom: ruby });
+  assert.deepEqual(snapAtomBoundary(rp, p), { startAtom: ruby, endAtom: null });
+  // 公式渲染节点照旧吸附到外层 .math，普通段落与 ruby 底字保持自由选字
+  assert.deepEqual(snapAtomBoundary(katexLeaf, ruby), { startAtom: math, endAtom: null });
 });

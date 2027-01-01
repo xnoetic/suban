@@ -1,5 +1,6 @@
 // 案头「版式」控件与本机阅读偏好管理。先存在浏览器里；开了同步的由 sync.js 把不随设备变的几项存到账户，字号版心不同步。
 import { icon } from './icon.js';
+import { getReaderMeta } from './reader-meta.js';
 import { get, set } from './store.js';
 import { bindPanel, clearReveal, keepPlace } from './reader-ui.js';
 import { DEFAULT_PREFS, PREFS_KEY, applyPrefsToRoot, normalizePrefs } from './reader-prefs-core.js';
@@ -25,6 +26,11 @@ if (trigger && text) {
 
   let prefs = readPrefs();
   applyPrefsToRoot(root, prefs);
+
+  const hostNoteName = getReaderMeta()?.inlineNoteName;
+  const noteLabel = hostNoteName && [...hostNoteName].length <= 2
+    ? hostNoteName
+    : (text.classList.contains('modern') || (text.querySelector('.fnref') && !text.querySelector('.inote')) ? '注释' : '夹注');
 
   // 构建版式面板（兼容原生 [popover] 与旧版 Safari 的 .open 双轨）
   const panel = document.createElement('section');
@@ -76,8 +82,8 @@ if (trigger && text) {
         </div>
       </div>
       <div class="prefs-row">
-        <span>${text.classList.contains('modern') ? '注释' : '夹注'}</span>
-        <div class="prefs-seg" role="group" aria-label="${text.classList.contains('modern') ? '注释呈现' : '夹注呈现'}">
+        <span>${noteLabel}</span>
+        <div class="prefs-seg" role="group" aria-label="${noteLabel}呈现">
           <button type="button" data-pref="noteMode" data-val="popup">弹窗</button>
           <button type="button" data-pref="noteMode" data-val="long" title="超过八字的夹注弹出">仅长注</button>
           <button type="button" data-pref="noteMode" data-val="inline">行内</button>
