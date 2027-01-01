@@ -66,6 +66,8 @@ public sealed class ReaderHostOptionsTests(WebApplicationFactory<Program> factor
     {
         var html = await Page("/read/sushi-ci/dielianhua");
         Assert.Contains("\"annotationCredit\":\"注释由 示例模型 v1 生成\"", html);
+        Assert.Contains("\"annotationModel\":\"示例模型\"", html);
+        Assert.Contains("\"annotationVersion\":\"v1\"", html);
         Assert.Contains("\"inlineNoteName\":\"注释\"", html);
     }
 
@@ -80,8 +82,23 @@ public sealed class ReaderHostOptionsTests(WebApplicationFactory<Program> factor
             InlineNoteName = " 注释 ",
         }.Rename(meta);
         Assert.Equal("注释由 DeepSeek V4.1 Flash 1214 生成", authored.AnnotationCredit);
+        Assert.Equal("DeepSeek V4.1 Flash", authored.AnnotationModel);
+        Assert.Equal("1214", authored.AnnotationVersion);
         Assert.Equal("注释", authored.InlineNoteName);
-        Assert.Contains("\"annotationCredit\":\"注释由 DeepSeek V4.1 Flash 1214 生成\"", authored.ToSafeJson());
+        var authoredJson = authored.ToSafeJson();
+        Assert.Contains("\"annotationCredit\":\"注释由 DeepSeek V4.1 Flash 1214 生成\"", authoredJson);
+        Assert.Contains("\"annotationModel\":\"DeepSeek V4.1 Flash\"", authoredJson);
+        Assert.Contains("\"annotationVersion\":\"1214\"", authoredJson);
+
+        var modelOnly = new ReaderHostOptions { AnnotationModel = "DeepSeek V4.1 Flash" }.Rename(meta);
+        Assert.Equal("注释由 DeepSeek V4.1 Flash 生成", modelOnly.AnnotationCredit);
+        Assert.Equal("DeepSeek V4.1 Flash", modelOnly.AnnotationModel);
+        Assert.Null(modelOnly.AnnotationVersion);
+
+        var versionOnly = new ReaderHostOptions { AnnotationVersion = "1214" }.Rename(meta);
+        Assert.Equal("注释由版本 1214 生成", versionOnly.AnnotationCredit);
+        Assert.Null(versionOnly.AnnotationModel);
+        Assert.Equal("1214", versionOnly.AnnotationVersion);
 
         var custom = new ReaderHostOptions
         {
@@ -90,12 +107,18 @@ public sealed class ReaderHostOptionsTests(WebApplicationFactory<Program> factor
             AnnotationVersion = "v2",
         }.Rename(meta);
         Assert.Equal("校注 · 某模型（v2）", custom.AnnotationCredit);
+        Assert.Null(custom.AnnotationModel);
+        Assert.Null(custom.AnnotationVersion);
 
         var fixedText = new ReaderHostOptions { AnnotationCredit = "本站自注" }.Rename(meta);
         Assert.Equal("本站自注", fixedText.AnnotationCredit);
+        Assert.Null(fixedText.AnnotationModel);
+        Assert.Null(fixedText.AnnotationVersion);
 
         var blank = new ReaderHostOptions { AnnotationCredit = "由 {model} 生成" }.Rename(meta);
         Assert.Null(blank.AnnotationCredit);
+        Assert.Null(blank.AnnotationModel);
+        Assert.Null(blank.AnnotationVersion);
         Assert.Same(meta, ReaderHostOptions.Default.Rename(meta));
     }
 
