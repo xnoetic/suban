@@ -12,7 +12,9 @@ public static class ForeignText
         ch is >= '\u3041' and <= '\u309F' or >= '\u30A1' and <= '\u30FF' and not '\u30FB'
             or >= '\u31F0' and <= '\u31FF' or >= '\uFF66' and <= '\uFF9F';
 
-    public static bool IsHan(char ch) => ch is >= '\u3400' and <= '\u9FFF' or '\u3005' or >= '\uF900' and <= '\uFAFF';
+    public static bool IsHan(char ch) => ch is >= '\u3400' and <= '\u9FFF' or '\u3005' or '\u3007' or >= '\uF900' and <= '\uFAFF';
+
+    public static bool IsSupplementaryHan(Rune r) => r.Value is >= 0x20000 and <= 0x3347F;
 
     public static bool IsLatin(char ch) =>
         ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '\u00C0' and <= '\u02AF' and not ('\u00D7' or '\u00F7');

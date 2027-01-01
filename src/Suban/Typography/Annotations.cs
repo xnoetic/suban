@@ -187,7 +187,7 @@ public static class Annotations
     public static string AuthorKeyOf(string label)
     {
         if (string.IsNullOrEmpty(label)) return "";
-        if (label.StartsWith("原注", StringComparison.Ordinal)) return "yuanzhu";
+        if (label.StartsWith("原注", StringComparison.Ordinal) || label.StartsWith("原註", StringComparison.Ordinal)) return "yuanzhu";
         if (label.StartsWith("任氏", StringComparison.Ordinal)) return "renshi";
         if (label.StartsWith("呂", StringComparison.Ordinal) || label.StartsWith("吕", StringComparison.Ordinal)) return "lu";
         if (label.StartsWith("丁", StringComparison.Ordinal)) return "ding";
@@ -1065,7 +1065,7 @@ public static partial class InlineHtmlRenderer
     [GeneratedRegex("（[^（）]+）")]
     private static partial Regex InlineParen();
 
-    [GeneratedRegex(@"(?<=[，。；？！、：])(?=[^”’」』）\n])")]
+    [GeneratedRegex(@"(?<=[，。；？！、：])(?=[^”’」』）\u2460-\u2473\u3251-\u325F\u32B1-\u32BF\u2776-\u277F\n])")]
     private static partial Regex ClauseSplit();
 
     // 节选可以截断原文，两端都保留。分句和注家标签连续排版时，边界上的脱文只交给后半。
@@ -1244,9 +1244,7 @@ public static partial class InlineHtmlRenderer
             var at = points[i];
             if (ruby.TryPeek(out var rb))
             {
-                if (at == rb.Open) html.Append("<rp>");
-                else if (at == rb.Open + 1) html.Append("</rp><rt>");
-                else if (at == rb.End - 1) html.Append("</rt><rp>");
+                if (at == rb.Open + 1 || at == rb.End - 1) html.Append(at == rb.Open + 1 ? "</rp>" : "</rt>");
                 else if (at == rb.End)
                 {
                     html.Append("</rp></ruby>");
@@ -1302,7 +1300,12 @@ public static partial class InlineHtmlRenderer
                     .Append(encoder.Encode(ms.Tex)).Append("\"><span class=\"math-raw\">");
             }
 
-            if (ruby.TryPeek(out rb) && at == rb.Start) html.Append("<ruby>");
+            if (ruby.TryPeek(out rb))
+            {
+                if (at == rb.Start) html.Append("<ruby>");
+                else if (at == rb.Open || at == rb.End - 1) html.Append("<rp>");
+                else if (at == rb.Open + 1) html.Append("<rt>");
+            }
 
             if (i + 1 == points.Length) break;
             var next = points[i + 1];

@@ -301,8 +301,8 @@ html[data-reader-prefs]:not([data-annotations-unavailable]):not([data-note-mode=
   white-space: nowrap;
 }
 html[data-reader-prefs] .text .fnref-raw { display: var(--fn-raw, inline); }
-html[data-reader-prefs]:not([data-pure]) .text .fnref::before,
-html[data-reader-prefs]:not([data-pure]) .text .fnref::after { content: var(--fn-join, none); }
+html[data-reader-prefs]:not([data-pure]) .text .fnref:not(.fnref-attached)::before,
+html[data-reader-prefs]:not([data-pure]) .text .fnref:not(.fnref-attached)::after { content: var(--fn-join, none); }
 html[data-reader-prefs]:not([data-annotations-unavailable]):not([data-note-mode="inline"]) .text .fn-def-block:not(.passage-reveal) {
   display: none;
 }
@@ -442,6 +442,13 @@ html[data-reader-prefs]:not([data-annotations-unavailable]):not([data-note-mode=
 html[data-reader-prefs]:not([data-annotations-unavailable]):not([data-note-mode="inline"]) .text .fn-section .fn-section-body p:last-child {
   margin-bottom: 0;
 }
+.text .fn-section-body .stanza {
+  display: block;
+  margin: 0 0 0.65em;
+}
+.text .fn-section-body .stanza:last-child {
+  margin-bottom: 0;
+}
 
 /* 微标的透明触区不能截走相邻的校记、笔记或同词异书的第二个互引。 */
 .text :is(.vref:not(.vref-omit), mark[data-id], .dot, .xref .xref) { position: relative; z-index: 1; }
@@ -455,7 +462,7 @@ html[data-reader-prefs]:not([data-annotations-unavailable]):not([data-note-mode=
 }
 
 /* 4. 净读原文模式：隐藏全部注标、古注、白话、校记、教材注释、互引装饰与段下派生排盘，保留纯正文 */
-html[data-pure] .text :is(.inote-pin, .fnref-pin, .fn-section, .fn-standalone-wrap, .fn-def-block:not(.passage-reveal), .vref-pin, .xref-pin, details.gloss, .commentaries, .artifact, .case.is-derived),
+html[data-pure] .text :is(.inote-pin, .fnref-pin, .fn-section:not(.passage-reveal), .fn-standalone-wrap, .fn-def-block:not(.passage-reveal), .vref-pin, .xref-pin, details.gloss, .commentaries, .artifact, .case.is-derived),
 html[data-pure] .text [data-author]:not(.passage-reveal),
 html[data-pure] .text .inote:not(.passage-reveal) .inote-raw,
 html[data-pure] .text .fnref:not(.passage-reveal) .fnref-raw {
@@ -908,7 +915,7 @@ html[data-reader-prefs="1"] .text .aside-note {
 .text .layer-hidden { display: none !important; }
 .text.hide-inote .inote:not(.passage-reveal) .inote-raw,
 .text.hide-inote .inote-pin { display: none !important; }
-.text.hide-footnote :is(.fnref[data-fnlayer="footnote"]:not(.passage-reveal) .fnref-raw, .fnref[data-fnlayer="footnote"] .fnref-pin, .fn-section, .fn-standalone-wrap[data-fnlayer="footnote"], .fn-def-block[data-fnlayer="footnote"]:not(.passage-reveal)) { display: none !important; }
+.text.hide-footnote :is(.fnref[data-fnlayer="footnote"]:not(.passage-reveal) .fnref-raw, .fnref[data-fnlayer="footnote"] .fnref-pin, .fn-section:not(.passage-reveal), .fn-standalone-wrap[data-fnlayer="footnote"], .fn-def-block[data-fnlayer="footnote"]:not(.passage-reveal)) { display: none !important; }
 .text.hide-margin :is(.fnref[data-fnlayer="margin"]:not(.passage-reveal) .fnref-raw, .fnref[data-fnlayer="margin"] .fnref-pin, .fn-standalone-wrap[data-fnlayer="margin"], .fn-def-block[data-fnlayer="margin"]:not(.passage-reveal)) { display: none !important; }
 .text [data-author].passage-reveal { display: block !important; }
 

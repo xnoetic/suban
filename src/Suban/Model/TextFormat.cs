@@ -176,15 +176,34 @@ public static partial class TextFormat
         return StandaloneParen().IsMatch(chunk) ? new Note("", chunk, "aside") : new Paragraph(chunk);
     }
 
-    /// <summary>「赋文（注）赋文（注）」拆成一句赋文、一段注。一个字也不丢。</summary>
+    /// <summary>「赋文（注）赋文（注）」拆成一句赋文、一段注（合法注音括号留在赋文内排 ruby）。一个字也不丢。</summary>
     public static IEnumerable<Block> SplitNotes(string chunk)
     {
+        var rubies = chunk.Contains('（') ? RubySyntax.FindSpans(chunk) : [];
         var depth = 0;
+        var inRubyParen = false;
         var start = 0;
+        var runeIdx = 0;
         for (var i = 0; i <= chunk.Length; i++)
         {
-            var opens = i < chunk.Length && chunk[i] == '（' && depth++ == 0;
-            var closes = i < chunk.Length && chunk[i] == '）' && --depth == 0;
+            var isOpen = i < chunk.Length && chunk[i] == '（';
+            var isClose = i < chunk.Length && chunk[i] == '）';
+            var opens = false;
+            var closes = false;
+            if (isOpen)
+            {
+                if (depth == 0 && rubies.Any(r => r.Open == runeIdx))
+                    inRubyParen = true;
+                else if (!inRubyParen && depth++ == 0)
+                    opens = true;
+            }
+            else if (isClose)
+            {
+                if (inRubyParen)
+                    inRubyParen = false;
+                else if (--depth == 0)
+                    closes = true;
+            }
             var cut = closes ? i + 1 : i;
             if ((opens || closes || i == chunk.Length) && cut > start)
             {
@@ -192,6 +211,7 @@ public static partial class TextFormat
                 yield return part[0] == '（' ? new Note("", part, "inline_note") : new Verse(part);
                 start = cut;
             }
+            if (i < chunk.Length && !char.IsLowSurrogate(chunk[i])) runeIdx++;
         }
     }
 
@@ -527,7 +547,7 @@ public static partial class TextFormat
     [GeneratedRegex(@"^# (\S+) (.+)$")]
     private static partial Regex WorkVolumeHeader();
 
-    [GeneratedRegex(@"^(?:(?:原注|任氏[曰日]|(?:[呂吕丁楊杨虞]|丁楊)曰)[：；:;，]|虞：|(?:王廷光|李仝|[釋释]?[曇昙][瑩莹])曰[：；:;，]?)")]
+    [GeneratedRegex(@"^(?:(?:原[注註]|任氏[曰日]|(?:[呂吕丁楊杨虞]|丁楊)曰)[：；:;，]|虞：|(?:王廷光|李仝|[釋释]?[曇昙][瑩莹])曰[：；:;，]?)")]
     private static partial Regex NoteLabel();
 
     [GeneratedRegex(@"^(..　){3}..\n(..　)+..$")]
@@ -599,8 +619,8 @@ public static partial class TextFormat
 
         var raw = Body(chunks.Skip(startIdx), c => profile switch
         {
-            ReadingProfile.Poetry => [PoetryBlock(c)],
-            ReadingProfile.Drama => [DramaBlock(c)],
+            ReadingProfile.Poetry => c == "---" || TextbookFootnotes.LooksLikeNote(c) ? [Classify(c)] : [PoetryBlock(c)],
+            ReadingProfile.Drama => c == "---" || TextbookFootnotes.LooksLikeNote(c) ? [Classify(c)] : [DramaBlock(c)],
             _ => notesInline ? SplitNotes(c) : [Classify(c)],
         });
 

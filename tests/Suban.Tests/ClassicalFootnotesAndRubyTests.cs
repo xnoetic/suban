@@ -152,11 +152,14 @@ public sealed partial class ClassicalFootnotesAndRubyTests(WebApplicationFactory
     }
 
     [Theory]
+    [InlineData(ReadingProfile.Classical)]
     [InlineData(ReadingProfile.Novel)]
     [InlineData(ReadingProfile.Poetry)]
     [InlineData(ReadingProfile.Drama)]
-    public void LiteraryProfiles_SupportH2FootnoteSectionsWhenEnabled(ReadingProfile profile)
+    [InlineData(ReadingProfile.Multilingual)]
+    public void AllProfiles_SupportSingleNewlineAndBlankLineFootnoteSections(ReadingProfile profile)
     {
+        // 紧贴单换行连写 ①…\n②…（无空行分段）及条内多行续写，是古籍与诗词注释最常见的底稿写法
         var md = profile switch
         {
             ReadingProfile.Poetry => """
@@ -165,11 +168,13 @@ public sealed partial class ClassicalFootnotesAndRubyTests(WebApplicationFactory
                 松风入幽径①，
                 鹤影过寒潭②。
 
+                （旁注：颔联写山中清景。）
+
                 ## 注释
 
                 ① 〔幽径〕幽静的小路。
-
-                ② 〔寒潭〕清冷的深潭。
+                此处化用唐人诗意。
+                ②〔寒潭〕清冷的深潭。
                 """,
             ReadingProfile.Drama => """
                 # 山亭记 第一折
@@ -178,32 +183,229 @@ public sealed partial class ClassicalFootnotesAndRubyTests(WebApplicationFactory
 
                 【仙吕·点绛唇】孤帆远映碧山①，晚风轻送归舟②。
 
+                旁注：此曲写江上暮色。
+
                 ## 注释
 
                 ① 〔碧山〕青翠的山峦。
-
                 ② 〔归舟〕返航的小船。
+                """,
+            ReadingProfile.Multilingual => """
+                # Selected Notes
+
+                Arma virumque① cano, Troiae② qui primus ab oris.
+
+                ## Footnotes
+
+                ① 〔virumque〕and the man.
+                ② 〔Troiae〕of Troy.
                 """,
             _ => """
                 # 笔记 第一回　访故友山亭烹茗
 
                 生行至山亭①，见老僧烹茗②。欲知后事如何，且听下回分解。
 
-                ## 注释
+                （注：此处山亭在城南。）
+
+                ## 注解
 
                 ① 〔山亭〕山间凉亭。
-
                 ② 〔烹茗〕煮茶。
                 """,
         };
 
         var vol = TextFormat.ReadLiteraryVolume("01", "第一篇", md, profile);
         var book = MakeBook($"lit-{profile}", "清", profile, vol, enableFootnotes: true);
-        var view = ReaderView.OfVolume(book, "01")!;
+        var view = ReaderView.OfVolume(book, "01", AnnotationIndex.Empty)!;
 
-        Assert.Equal(2, view.PageAnnotations.FootnoteList.Count);
-        Assert.Single(view.PageAnnotations.SectionList);
-        Assert.Equal(["1", "2"], view.PageAnnotations.FootnoteList.Select(f => f.DisplayMark));
+        Assert.Equal(profile == ReadingProfile.Multilingual ? 2 : 3, view.PageAnnotations.FootnoteList.Count);
+        var sec = Assert.Single(view.PageAnnotations.SectionList);
+        Assert.Equal(2, sec.Count);
+        var numbered = view.PageAnnotations.FootnoteList.Where(f => f.Kind == "footnote").ToList();
+        Assert.Equal(["1", "2"], numbered.Select(f => f.DisplayMark));
+        Assert.All(numbered, f => Assert.DoesNotContain("②", f.Body));
+        if (profile == ReadingProfile.Poetry)
+            Assert.Contains("此处化用唐人诗意。", numbered[0].Body);
+    }
+
+    [Fact]
+    public void MultiSectionVolumes_ScopePeerH2FootnotesWithoutLeakingIntoEarlierEntries()
+    {
+        // 1. 多篇合卷：前篇无注释节但含 ①，后篇含 ① 与 ## 注释 —— 后篇注释只挂后篇，绝不误挂前篇
+        var multiEntryVol = TextFormat.ReadVolume("01.md", """
+            # 笔记合集 卷一
+
+            ## 前篇
+
+            其要有二：①务本，②节用。
+
+            ## 后篇
+
+            王公莅任楚中①，政简刑清。
+
+            ## 注释
+
+            ① 〔莅任〕到任就职。
+            """, notesInline: false);
+        var multiEntryBook = MakeBook("multi-entry", "清", ReadingProfile.Classical, multiEntryVol, enableFootnotes: true);
+        var multiEntryView = ReaderView.OfVolume(multiEntryBook, "01")!;
+        var entry1Body = multiEntryVol.Blocks[1];
+        var entry2Body = multiEntryVol.Blocks[3];
+        Assert.Empty(multiEntryView.SpansFor(entry1Body.At));
+        Assert.Single(multiEntryView.SpansFor(entry2Body.At), s => s.Kind == InlineMarkKind.Footnote);
+
+        // 2. 单篇分多节、末尾统一附 ## 注释（## 一 含 ①，## 二 含 ②）—— 仍回溯匹配前节 ①
+        var splitArticleVol = TextFormat.ReadVolume("02.md", """
+            # 单篇分节 卷一
+
+            ## 上节
+
+            松风入幽径①。
+
+            ## 下节
+
+            鹤影过寒潭②。
+
+            ## 注释
+
+            ① 〔幽径〕幽静的小路。
+            ② 〔寒潭〕清冷的深潭。
+            """, notesInline: false);
+        var splitBook = MakeBook("split-art", "清", ReadingProfile.Classical, splitArticleVol, enableFootnotes: true);
+        var splitView = ReaderView.OfVolume(splitBook, "02")!;
+        Assert.Single(splitView.SpansFor(splitArticleVol.Blocks[1].At), s => s.Kind == InlineMarkKind.Footnote);
+        Assert.Single(splitView.SpansFor(splitArticleVol.Blocks[3].At), s => s.Kind == InlineMarkKind.Footnote);
+    }
+
+    [Fact]
+    public void ExcerptAndScriptConversion_PreserveAbsorbedBlocksTraditionalTagsAndYuanzhu()
+    {
+        var texts = new Dictionary<string, string>
+        {
+            ["biji/full/01.md"] = """
+                # 笔记示例 卷一
+
+                王公莅任楚中①（学习提示：注意官制）（温馨提示：可对照地理志）（译注：据别本补）。
+
+                （旁注：此句言其初至。）
+
+                原註：繁体底本原註亦保留为古注层。
+
+                （注①：〔莅任〕到任就职。）
+                """,
+            ["biji/excerpt.md"] = """
+                # 笔记示例 节选
+
+                ## 1. 莅任楚中
+
+                [卷一](full/01.md)
+
+                王公莅任楚中①（学习提示：注意官制）（温馨提示：可对照地理志）（译注：据别本补）。
+
+                （旁注：此句言其初至。）
+
+                （注①：〔莅任〕到任就职。）
+                """,
+        };
+        var catalog = new List<Book>
+        {
+            new("biji", "笔记", "笔记示例", "素版编", "莅任楚中", "简介", "来源")
+            {
+                Era = "清",
+                Original = Script.Hans,
+                Profile = ReadingProfile.Classical,
+                EnableTextbookFootnotes = true,
+                Cover = Covers.ForWork("biji", "笔记示例", "song"),
+            },
+        };
+
+        var libs = Library.Load(catalog, texts, Scripts);
+        var finders = new Dictionary<string, Finder>
+        {
+            [Script.Hans] = new(libs[Script.Hans], Scripts),
+            [Script.Hant] = new(libs[Script.Hant], Scripts),
+        };
+        var indices = AnnotationIndex.Build(libs, texts, [], finders, Scripts);
+
+        foreach (var lang in new[] { Script.Hans, Script.Hant })
+        {
+            var book = libs[lang].Find("biji")!;
+            var fullView = ReaderView.OfVolume(book, "01", indices[lang])!;
+            // 简繁两套下，学习提示、温馨提示、译注、旁注、编号注数量完全一致，且「原註：」保留为 yuanzhu
+            Assert.Equal(5, fullView.PageAnnotations.FootnoteList.Count);
+            Assert.DoesNotContain(fullView.Meta.Layers, l => l.Key == "inote");
+            Assert.Contains(fullView.Meta.Layers, l => l.Key == "yuanzhu" && l.Count == 1);
+            Assert.Contains(fullView.PageAnnotations.FootnoteList, f => f.Label == "译注");
+
+            // 节选版（OfSection / SliceForExcerpt）保留 AbsorbedSet，已吸收的旁注与局部注不二次渲染成独立古注或夹注
+            var secView = ReaderView.OfSection(book, 1, indices[lang])!;
+            Assert.Equal(5, secView.PageAnnotations.FootnoteList.Count);
+            Assert.Equal(2, secView.PageAnnotations.AbsorbedSet.Count);
+            Assert.DoesNotContain(secView.Meta.Layers, l => l.Key is "aside" or "inote");
+        }
+    }
+
+    [Fact]
+    public void Ruby_SupportsCapitalizedProperNounsNotesInlineAndMidWordSearchAndVariants()
+    {
+        // 1. 专名首字母大写拼音排 ruby，外文重音词、全大写缩写与非汉字代理对（Emoji）不误判为拼音
+        Assert.Single(RubySyntax.FindSpans("王公筠苍（Yún cāng）"));
+        Assert.Single(RubySyntax.FindSpans("阿房（Ēpáng）宫"));
+        Assert.Single(RubySyntax.FindSpans("单于（Chányú）夜遁"));
+        Assert.Empty(RubySyntax.FindSpans("街角的咖啡馆（Café）"));
+        Assert.Empty(RubySyntax.FindSpans("个人简历（Résumé）"));
+        Assert.Empty(RubySyntax.FindSpans("缩写（ÀBC）"));
+        Assert.Empty(RubySyntax.FindSpans("笑脸😀（hāhā）"));
+
+        // 2. NotesInline（赋注连写）保留注音括号在赋文内，只切开真正的注文括号，且零字位偏移
+        const string fu = "# 赋注示例 卷一\n\n禀清浊（zhuó）兮自然。（清者为阳，浊者为阴。）";
+        var fuVol = TextFormat.ReadVolume("01.md", fu, notesInline: true);
+        Assert.Equal(2, fuVol.Blocks.Count);
+        var fuVerse = Assert.IsType<Verse>(fuVol.Blocks[0]);
+        var fuNote = Assert.IsType<Note>(fuVol.Blocks[1]);
+        Assert.Equal("禀清浊（zhuó）兮自然。", fuVerse.Text);
+        Assert.Equal("（清者为阳，浊者为阴。）", fuNote.Text);
+
+        // 3. 词中嵌有 Ruby 注音时，门面句（Phrase）、全文检索（Finder）、跨书互引与校记定位均不被拼音字母切断，且字位零漂移
+        var texts = new Dictionary<string, string>
+        {
+            ["shi/full/01.md"] = "# 登楼记 卷一\n\n费祎（yī）为相，昔登鹳（guàn）雀楼，临江远眺。",
+            ["shi/variants.tsv"] = "卷\t前文\t底本\t對校本\t後文\t判斷\n卷一\t昔登鹳\t雀\t鹊\t楼\t異文\n",
+            ["ref/full/01.md"] = "# 诗话 卷一\n\n鹳雀楼在蒲州。",
+        };
+        var catalog = new List<Book>
+        {
+            new("shi", "笔记", "登楼记", "素版编", "费祎为相　昔登鹳雀楼", "简介", "来源")
+            {
+                Era = "清",
+                Original = Script.Hans,
+                Profile = ReadingProfile.Classical,
+                Cover = Covers.ForWork("shi", "登楼记", "song"),
+            },
+            new("ref", "笔记", "诗话", "素版编", "鹳雀楼在蒲州", "简介", "来源")
+            {
+                Era = "清",
+                Original = Script.Hans,
+                Profile = ReadingProfile.Classical,
+                Cover = Covers.ForWork("ref", "诗话", "dai"),
+            },
+        };
+        var links = new List<Link> { new("shi", "ref", "鹳雀楼", "引蒲州名楼", 1) };
+        var libs = Library.Load(catalog, texts, Scripts);
+        var finders = libs.ToDictionary(kv => kv.Key, kv => new Finder(kv.Value, Scripts));
+        var hits = finders[Script.Hans].Find("登鹳雀楼", "shi");
+        var hit = Assert.Single(Assert.Single(hits).Hits);
+        Assert.Contains("登鹳（guàn）雀楼", hit.Text);
+
+        var indices = AnnotationIndex.Build(libs, texts, links, finders, Scripts);
+        var ann = indices[Script.Hans].ForVolume("shi", "01");
+        var variant = Assert.Single(ann.Variants);
+        Assert.True(variant.Anchored);
+        // "费祎（yī）为相，昔登鹳（guàn）雀楼" 中「雀」位于 `（guàn）` 之后第 18 个 Rune（下标 18..19）
+        var bodyText = ((Paragraph)libs[Script.Hans].Find("shi")!.Volumes[0].Blocks[0]).Text;
+        var expectedQueIdx = RunesBefore(bodyText, "雀");
+        Assert.Equal((expectedQueIdx, expectedQueIdx + 1), (variant.Start, variant.End));
+        Assert.Single(ann.CrossRefs);
     }
 
     [Fact]
@@ -305,7 +507,21 @@ public sealed partial class ClassicalFootnotesAndRubyTests(WebApplicationFactory
         Assert.Contains("class=\"fnref fnref-side\" data-fnid=\"fn2\"", decodedMixed);
         Assert.Equal(mixed, StripHtmlIgnoringUi(htmlMixed));
 
-        // RenderVerse 亦完整支持 Ruby、脚注与宿主夹注名
+        // 脱文校记若恰好落在注音字与注音左括号交界处（rb.Open），必须排在隐藏的 <rp> 之外以确保可见
+        seq = 0;
+        var omitAtOpen = RunesBefore(rubyOnly, "（");
+        var htmlOmit = InlineHtmlRenderer.Render(
+            rubyOnly,
+            [new(omitAtOpen, omitAtOpen, InlineMarkKind.Variant, "v_omit", "omit")],
+            Encoder,
+            ref seq,
+            allowInlineNotes: true,
+            allowRuby: true);
+        Assert.Contains("蒼<span class=\"vref vref-omit\" data-vid=\"v_omit\">", WebUtility.HtmlDecode(htmlOmit));
+        Assert.DoesNotContain("<rp><span class=\"vref", htmlOmit);
+        Assert.Equal(rubyOnly, StripHtmlIgnoringUi(htmlOmit));
+
+        // RenderVerse 亦完整支持 Ruby、脚注与宿主夹注名，且句末标点后的 ① 不断到下一分句
         seq = 0;
         const string verse = "筠蒼（yún cāng）①，楚中（今湖北地）。";
         var vNumStart = RunesBefore(verse, "①");
@@ -322,6 +538,17 @@ public sealed partial class ClassicalFootnotesAndRubyTests(WebApplicationFactory
         Assert.Contains("data-mark=\"1\"", verseHtml);
         Assert.Contains("aria-label=\"展开注释\"", verseHtml);
         Assert.Equal(verse, StripHtmlIgnoringUi(verseHtml));
+
+        seq = 0;
+        const string verseNoParen = "王公蒞任楚中。①政簡刑清。";
+        var noParenFn = InlineHtmlRenderer.RenderVerse(
+            verseNoParen,
+            [new(RunesBefore(verseNoParen, "①"), RunesBefore(verseNoParen, "①") + 1, InlineMarkKind.Footnote, "fn1", "num")],
+            Encoder,
+            ref seq,
+            footnotes: fnMap);
+        Assert.Contains("楚中。<span class=\"fnref\"", WebUtility.HtmlDecode(noParenFn));
+        Assert.Equal(verseNoParen, StripHtmlIgnoringUi(noParenFn));
     }
 
     [Fact]
@@ -390,24 +617,25 @@ public sealed partial class ClassicalFootnotesAndRubyTests(WebApplicationFactory
     private static string StripHtmlIgnoringUi(string html)
     {
         var sb = new StringBuilder(html.Length);
-        var depthUi = 0;
+        var open = new List<(string Tag, bool Ui)>();
         var at = 0;
         foreach (Match m in HtmlTags().Matches(html))
         {
-            if (depthUi == 0)
+            if (!open.Exists(o => o.Ui))
                 sb.Append(WebUtility.HtmlDecode(html[at..m.Index]));
             at = m.Index + m.Length;
             var tag = m.Groups["tag"].Value.ToLowerInvariant();
-            if (m.Value.EndsWith("/>", StringComparison.Ordinal)) continue;
+            if (tag is "br" or "img" or "input" or "link" or "meta" || m.Value.EndsWith("/>", StringComparison.Ordinal))
+                continue;
             if (m.Groups["end"].Success)
             {
-                if (depthUi > 0 && tag is "button" or "span") depthUi--;
+                var idx = open.FindLastIndex(o => o.Tag == tag);
+                if (idx >= 0) open.RemoveRange(idx, open.Count - idx);
                 continue;
             }
-            if (depthUi > 0 || m.Value.Contains("data-ui=\"1\"", StringComparison.Ordinal))
-                depthUi++;
+            open.Add((tag, m.Value.Contains("data-ui=\"1\"", StringComparison.Ordinal)));
         }
-        if (depthUi == 0)
+        if (!open.Exists(o => o.Ui))
             sb.Append(WebUtility.HtmlDecode(html[at..]));
         return sb.ToString();
     }

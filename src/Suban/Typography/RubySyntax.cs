@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Suban;
@@ -105,14 +106,16 @@ public static partial class RubySyntax
         for (var i = 0; i < syllables; i++)
         {
             // 扩展区的生僻字在内存里占两个 char，最需要注音的恰是这些字。
-            if (start - 2 >= floor && char.IsSurrogatePair(text[start - 2], text[start - 1])) start -= 2;
+            if (start - 2 >= floor && Rune.TryCreate(text[start - 2], text[start - 1], out var r) && ForeignText.IsSupplementaryHan(r)) start -= 2;
             else if (start > floor && ForeignText.IsHan(text[start - 1])) start--;
             else return -1;
         }
         return start;
     }
 
-    private const string ToneVowels = "āáǎăàōóǒŏòēéěĕèīíǐĭìūúǔŭùǖǘǚǜ";
+    private const string LowerToneVowels = "āáǎăàōóǒŏòēéěĕèīíǐĭìūúǔŭùǖǘǚǜ";
+    private const string UpperToneVowels = "ĀÁǍĂÀŌÓǑŎÒĒÉĚĔÈĪÍǏĬÌŪÚǓŬÙǕǗǙǛ";
+    private const string ToneVowels = LowerToneVowels + UpperToneVowels;
 
     /// <summary>读音能不能恰好拆成这么多个汉语音节。</summary>
     private static bool IsPinyin(ReadOnlySpan<char> reading, int syllables)
@@ -122,17 +125,34 @@ public static partial class RubySyntax
         for (var i = 0; i < plain.Length; i++)
         {
             var tone = ToneVowels.IndexOf(reading[i]);
-            plain[i] = tone >= 0 ? "aoeiuü"[tone / 5] : reading[i] switch { 'ɑ' => 'a', 'ɡ' => 'g', var ch => ch };
+            plain[i] = tone >= 0 ? "aoeiuü"[(tone % LowerToneVowels.Length) / 5] : reading[i] switch
+            {
+                'ɑ' => 'a',
+                'ɡ' => 'g',
+                'Ü' => 'ü',
+                >= 'A' and <= 'Z' => (char)(reading[i] + ('a' - 'A')),
+                var ch => ch,
+            };
         }
         var known = Syllables.GetAlternateLookup<ReadOnlySpan<char>>();
         for (var length = plain.Length; length > 0; length--)
         {
-            // 「么」只有轻声，带调的 mé 是外文。
-            if (!known.Contains(plain[..length]) || plain[..length] is "me" && ToneVowels.Contains(reading[1])) continue;
+            // 「么」只有轻声，带调的 mé 是外文；全大写缩写（如 ÀBC）也不是拼音。
+            if (!known.Contains(plain[..length])
+                || (plain[..length] is "me" && ToneVowels.Contains(reading[1]))
+                || HasMidSyllableUppercase(reading[..length])) continue;
             var rest = reading[length..];
             if (!rest.IsEmpty && rest[0] is ' ' or '\'' or '’' or '-') rest = rest[1..];
             if (IsPinyin(rest, syllables - 1)) return true;
         }
+        return false;
+    }
+
+    private static bool HasMidSyllableUppercase(ReadOnlySpan<char> syllable)
+    {
+        for (var i = 1; i < syllable.Length; i++)
+            if (syllable[i] is >= 'A' and <= 'Z' or 'Ü' || UpperToneVowels.Contains(syllable[i]))
+                return true;
         return false;
     }
 
@@ -165,9 +185,9 @@ public static partial class RubySyntax
         """.Split('\n').Select(line => line.Trim().Split(' ')).SelectMany(p => p[1..].Select(final => p[0] == "-" ? final : p[0] + final))];
 
     // 每次重复只吃一个字母：写成「字母串(分隔?字母串)*」遇上括号里的长英文会指数回溯。
-    [GeneratedRegex(@"（([\u3041-\u309F\u30A1-\u30FA\u30FC]+|[a-zɑɡü" + ToneVowels + @"](?:[ '’\-]?[a-zɑɡü" + ToneVowels + @"])*)）")]
+    [GeneratedRegex(@"（([\u3041-\u309F\u30A1-\u30FA\u30FC]+|[A-Za-zɑɡüÜ" + ToneVowels + @"](?:[ '’\-]?[A-Za-zɑɡüÜ" + ToneVowels + @"])*)）")]
     private static partial Regex Reading();
 
-    [GeneratedRegex("[aeiouɑü" + ToneVowels + "]+")]
+    [GeneratedRegex("[AEIOUaeiouɑüÜ" + ToneVowels + "]+")]
     private static partial Regex VowelRun();
 }

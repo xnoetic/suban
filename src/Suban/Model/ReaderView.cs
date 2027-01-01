@@ -524,7 +524,7 @@ public sealed partial record ReaderView(
         if (book.Excerpt.FirstOrDefault(s => s.Number == number) is not { } s) return null;
         var index = annotations ?? AnnotationIndex.Empty;
         var volAnn = book.IsWork ? VolumeAnnotations.Empty : index.ForVolume(book.Id, s.Volume.Slug);
-        if ((annotations is null || book.IsWork) && book.UsesTextbookFootnotes)
+        if ((annotations is null || ReferenceEquals(annotations, AnnotationIndex.Empty) || book.IsWork || !string.IsNullOrEmpty(book.Waiting)) && book.UsesTextbookFootnotes)
             volAnn = VolumeAnnotations.FromFootnotes(TextbookFootnotes.Extract(book, s.Volume));
         var pageAnn = SliceForExcerpt(s.Volume, s.Blocks, volAnn);
         var meta = BuildMeta(book, s.Volume, inExcerpt: true, s.Blocks, pageAnn, index);
@@ -538,7 +538,7 @@ public sealed partial record ReaderView(
         if (book.Volumes.FirstOrDefault(v => v.Slug == slug) is not { } v) return null;
         var index = annotations ?? AnnotationIndex.Empty;
         var pageAnn = book.IsWork ? VolumeAnnotations.Empty : index.ForVolume(book.Id, v.Slug);
-        if ((annotations is null || book.IsWork) && book.UsesTextbookFootnotes)
+        if ((annotations is null || ReferenceEquals(annotations, AnnotationIndex.Empty) || book.IsWork || !string.IsNullOrEmpty(book.Waiting)) && book.UsesTextbookFootnotes)
             pageAnn = VolumeAnnotations.FromFootnotes(TextbookFootnotes.Extract(book, v));
         var meta = BuildMeta(book, v, inExcerpt: false, v.Blocks, pageAnn, index);
         string VolumeUrl(string s) => book.IsWork ? $"{book.Url}/{s}" : $"{book.Url}/full/{s}";
@@ -560,6 +560,8 @@ public sealed partial record ReaderView(
         var spansByAt = new Dictionary<int, IReadOnlyList<TextSpan>>();
         var caseIdsByAt = new Dictionary<int, IReadOnlyList<string>>();
         var attachedByAt = new Dictionary<int, IReadOnlyList<string>>();
+        var standaloneByAt = new Dictionary<int, string>();
+        var fullBlockAts = new HashSet<int>();
         var usedVariantIds = new HashSet<string>(StringComparer.Ordinal);
         var usedXrefIds = new HashSet<string>(StringComparer.Ordinal);
         var usedFootnoteIds = new HashSet<string>(StringComparer.Ordinal);
@@ -582,8 +584,16 @@ public sealed partial record ReaderView(
                 foreach (var id in attIds) usedFootnoteIds.Add(id);
             }
 
+            if (volAnn.StandaloneMap.TryGetValue(b.At, out var stId))
+            {
+                standaloneByAt[b.At] = stId;
+                usedFootnoteIds.Add(stId);
+            }
+
             // 找到包含本节选段的完整卷原段，并平移子区间偏移
             var host = volPlaced.FirstOrDefault(x => x.Block.At <= b.At && x.End >= b.At + len);
+            if (host.Block is not null && host.Block.At == b.At && host.End == b.At + len)
+                fullBlockAts.Add(b.At);
             if (host.Block is null || !volAnn.SpansByBlockAt.TryGetValue(host.Block.At, out var hostSpans)) continue;
             var sliced = InlineHtmlRenderer.Slice(hostSpans, b.At - host.Block.At, len);
             if (sliced.Count == 0) continue;
@@ -599,9 +609,28 @@ public sealed partial record ReaderView(
         var variants = volAnn.Variants.Where(v => usedVariantIds.Contains(v.Id)).ToList();
         var xrefs = volAnn.CrossRefs.Where(x => usedXrefIds.Contains(x.Id)).ToList();
         var footnotes = volAnn.FootnoteList.Where(f => usedFootnoteIds.Contains(f.Id)).ToList();
+        var absorbedAts = new HashSet<int>();
+        foreach (var stAt in standaloneByAt.Keys)
+            if (fullBlockAts.Contains(stAt)) absorbedAts.Add(stAt);
+        foreach (var fn in footnotes)
+            if (fn.SourceBlockAt >= 0 && fullBlockAts.Contains(fn.SourceBlockAt) && volAnn.AbsorbedSet.Contains(fn.SourceBlockAt))
+                absorbedAts.Add(fn.SourceBlockAt);
+        var sections = new List<FootnoteSection>();
+        foreach (var sec in volAnn.SectionList)
+        {
+            if (!fullBlockAts.Contains(sec.HeadingAt) || !fullBlockAts.Contains(sec.LastBlockAt)) continue;
+            if (!footnotes.Any(f => f.SourceBlockAt >= sec.HeadingAt && f.SourceBlockAt <= sec.LastBlockAt)) continue;
+            sections.Add(sec);
+            foreach (var at in fullBlockAts)
+                if (at >= sec.HeadingAt && at <= sec.LastBlockAt && volAnn.AbsorbedSet.Contains(at))
+                    absorbedAts.Add(at);
+        }
         return new VolumeAnnotations(spansByAt, caseIdsByAt, variants, xrefs,
             footnotes.Count > 0 ? footnotes : null,
-            attachedByAt.Count > 0 ? attachedByAt : null);
+            attachedByAt.Count > 0 ? attachedByAt : null,
+            standaloneByAt.Count > 0 ? standaloneByAt : null,
+            absorbedAts.Count > 0 ? absorbedAts : null,
+            sections.Count > 0 ? sections : null);
     }
 
     private static ReaderMeta BuildMeta(
@@ -647,11 +676,14 @@ public sealed partial record ReaderView(
             {
                 case Note n:
                     if (n.At >= 0 && ann.AbsorbedSet.Contains(n.At)) break;
-                    var key = string.IsNullOrEmpty(n.AuthorKey) ? Annotations.AuthorKeyOf(n.Label) : n.AuthorKey;
+                    var hasLabel = !string.IsNullOrEmpty(n.Label);
+                    var key = !string.IsNullOrEmpty(n.AuthorKey) ? n.AuthorKey
+                        : hasLabel ? Annotations.AuthorKeyOf(n.Label)
+                        : "inline_note";
                     if (string.IsNullOrEmpty(key)) key = "other";
                     if (!authorCounts.ContainsKey(key)) authorOrder.Add(key);
                     authorCounts[key] = authorCounts.GetValueOrDefault(key) + 1;
-                    if (!isModern && key is not ("aside" or "inline_note"))
+                    if (!isModern && hasLabel && key is not ("aside" or "inline_note"))
                     {
                         var labelLen = n.Label.EnumerateRunes().Count();
                         var sub = labelLen > 0

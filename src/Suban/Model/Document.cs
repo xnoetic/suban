@@ -451,9 +451,9 @@ public sealed partial class Library
         book = Commentaries.Attach(book, texts);
         book = ParallelTracks.Attach(book, texts);
 
-        // 门面句子的分句是我们加的，底本中间可能有标点，也可能没有。
+        // 门面句子的分句是我们加的，底本中间可能有标点或括号注音，也可能没有。
         var phrase = new Regex(string.Join(@"\W*", book.Phrase.Split('　').SelectMany(p => p.EnumerateRunes()).Select(r => Regex.Escape(r.ToString()))));
-        if (!book.Volumes.SelectMany(v => v.Blocks).Select(PlainText).Any(phrase.IsMatch))
+        if (!book.Volumes.SelectMany(v => v.Blocks).Select(b => StripRubyReadings(PlainText(b), book.UsesRuby)).Any(phrase.IsMatch))
             throw new InvalidDataException($"《{book.Title}》里没有「{book.Phrase}」这一句。");
 
         if (texts.TryGetValue($"{book.Id}/excerpt.md", out var excerpt))
@@ -546,6 +546,23 @@ public sealed partial class Library
     }
 
     public static string PlainText(Block b) => TextFormat.PlainText(b);
+
+    private static string StripRubyReadings(string text, bool usesRuby)
+    {
+        if (!usesRuby || !text.Contains('（')) return text;
+        var rubies = RubySyntax.FindSpans(text);
+        if (rubies.Count == 0) return text;
+        var runes = text.EnumerateRunes().ToArray();
+        var sb = new StringBuilder(text.Length);
+        var ri = 0;
+        for (var i = 0; i < runes.Length; i++)
+        {
+            while (ri < rubies.Count && rubies[ri].End <= i) ri++;
+            if (ri < rubies.Count && i >= rubies[ri].Open && i < rubies[ri].End) continue;
+            sb.Append(runes[i]);
+        }
+        return sb.ToString();
+    }
 
     [GeneratedRegex(@"^## (\d+)\. (.+)$", RegexOptions.Multiline)]
     private static partial Regex SectionHead();

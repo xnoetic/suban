@@ -1,5 +1,6 @@
 // 案头「版式」控件与本机阅读偏好管理。先存在浏览器里；开了同步的由 sync.js 把不随设备变的几项存到账户，字号版心不同步。
 import { icon } from './icon.js';
+import { getReaderMeta } from './reader-meta.js';
 import { get, set } from './store.js';
 import { bindPanel, clearReveal, keepPlace } from './reader-ui.js';
 import { DEFAULT_PREFS, PREFS_KEY, applyPrefsToRoot, normalizePrefs } from './reader-prefs-core.js';
@@ -26,7 +27,10 @@ if (trigger && text) {
   let prefs = readPrefs();
   applyPrefsToRoot(root, prefs);
 
-  const noteLabel = text.classList.contains('modern') || (text.querySelector('.fnref') && !text.querySelector('.inote')) ? '注释' : '夹注';
+  const hostNoteName = getReaderMeta()?.inlineNoteName;
+  const noteLabel = hostNoteName && [...hostNoteName].length <= 2
+    ? hostNoteName
+    : (text.classList.contains('modern') || (text.querySelector('.fnref') && !text.querySelector('.inote')) ? '注释' : '夹注');
 
   // 构建版式面板（兼容原生 [popover] 与旧版 Safari 的 .open 双轨）
   const panel = document.createElement('section');

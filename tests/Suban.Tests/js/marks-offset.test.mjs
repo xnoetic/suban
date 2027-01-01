@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { visiblePartsFromSegments, mergeParts, recoverMark } from '../../../src/Suban/wwwroot/marks-offset.js';
+import { visiblePartsFromSegments, mergeParts, recoverMark, snapAtomBoundary } from '../../../src/Suban/wwwroot/marks-offset.js';
 
 test('skips hidden inline-note raw segments while preserving exact character offsets after it', () => {
   // 原文: "大便反鞕（音硬下同），名曰陰結也。"
@@ -119,4 +119,41 @@ test('keeps exact rune offsets after supplementary-plane CJK ruby readings', () 
     { text: '，良久。', hidden: false, selFrom: 1, selTo: 3 },
   ];
   assert.deepEqual(visiblePartsFromSegments(20, segments), [[30, 32]]);
+});
+
+test('snapAtomBoundary snaps selection endpoints inside <rt>/<rp> or .math-render to enclosing atom', () => {
+  function el(tag, cls, parent = null) {
+    const classes = new Set((cls || '').split(/\s+/).filter(Boolean));
+    const node = {
+      tag: tag.toLowerCase(),
+      parentElement: parent,
+      matches(sel) {
+        return sel.split(',').some((raw) => {
+          const s = raw.trim();
+          return s.startsWith('.') ? classes.has(s.slice(1)) : node.tag === s;
+        });
+      },
+      closest(sel) {
+        for (let cur = node; cur; cur = cur.parentElement) {
+          if (cur.matches(sel)) return cur;
+        }
+        return null;
+      },
+    };
+    return node;
+  }
+
+  const p = el('p');
+  const ruby = el('ruby', '', p);
+  const rt = el('rt', '', ruby);
+  const rp = el('rp', '', ruby);
+  const math = el('span', 'math math-inline', p);
+  const mathRender = el('span', 'math-render', math);
+  const katexLeaf = el('span', 'mord', mathRender);
+
+  // 鼠标拖拽若停在 <rt> 或 <rp> 上，起止端点吸附到完整 <ruby>，避免截出缺右括号的 `筠蒼（yún cāng`
+  assert.deepEqual(snapAtomBoundary(p, rt), { startAtom: null, endAtom: ruby });
+  assert.deepEqual(snapAtomBoundary(rp, p), { startAtom: ruby, endAtom: null });
+  // 公式渲染节点照旧吸附到外层 .math，普通段落与 ruby 底字保持自由选字
+  assert.deepEqual(snapAtomBoundary(katexLeaf, ruby), { startAtom: math, endAtom: null });
 });

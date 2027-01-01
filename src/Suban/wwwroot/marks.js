@@ -5,7 +5,7 @@ import { draw, sign } from './icon.js';
 import { marksKey } from './bench-marks.js';
 import { get, set } from './store.js';
 // 跳过所有 [data-ui] 注入微标，并在跨过收起的夹注时精确切分前后偏移，保证 0 字符漂移。
-import { countRunes as count, mergeParts as union, touchesParts as touches, visiblePartsFromSegments, recoverMark } from './marks-offset.js';
+import { countRunes as count, mergeParts as union, touchesParts as touches, visiblePartsFromSegments, recoverMark, snapAtomBoundary } from './marks-offset.js';
 import { autoScrollSpeed, hitTestChar, initialWordBounds, mergeLineRects, updateSelectionSpan } from './touch-select-core.js';
 
 import { canShare, defaultPublic, loadMyLikes, shareRow, usual } from './share.js';
@@ -73,12 +73,13 @@ addEventListener('storage', (e) => {
 /** 选区落在哪几段的第几个字。图、命例、目录和收起的夹注都不算，且后续偏移保持绝对精确。 */
 function partsOf(range) {
   let effective = range;
-  const startMath = (range.startContainer instanceof Element ? range.startContainer : range.startContainer?.parentElement)?.closest?.('.math-render')?.closest?.('.math');
-  const endMath = (range.endContainer instanceof Element ? range.endContainer : range.endContainer?.parentElement)?.closest?.('.math-render')?.closest?.('.math');
-  if (startMath || endMath) {
+  const startEl = range.startContainer instanceof Element ? range.startContainer : range.startContainer?.parentElement;
+  const endEl = range.endContainer instanceof Element ? range.endContainer : range.endContainer?.parentElement;
+  const { startAtom, endAtom } = snapAtomBoundary(startEl, endEl);
+  if (startAtom || endAtom) {
     effective = range.cloneRange();
-    if (startMath) effective.setStartBefore(startMath);
-    if (endMath) effective.setEndAfter(endMath);
+    if (startAtom) effective.setStartBefore(startAtom);
+    if (endAtom) effective.setEndAfter(endAtom);
   }
   const parts = [];
   for (const b of blocks) {

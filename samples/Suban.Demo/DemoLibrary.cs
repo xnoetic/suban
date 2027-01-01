@@ -89,11 +89,10 @@ public sealed class DemoLibrary
 ## 注释
 
 ① 〔筠苍〕人名表字，示例自拟。
-
 ② 〔莅任〕到任就职（旧时官场常用语）。
 """;
         var vol = TextFormat.ReadVolume("01.md", md, notesInline: false);
-        return new Book("biji-demo", "笔记", "楚中笔记选", "素版编", "王公筠苍", "古典文体启用编号弹出式注释、旁注与生僻字 Ruby 注音的示例。", "示例文本")
+        return new Book("biji-demo", "笔记", "楚中笔记选", "素版编", "王公筠苍　莅任楚中", "古典文体启用编号弹出式注释、旁注与生僻字 Ruby 注音的示例。", "示例文本")
         {
             Era = "清",
             Original = Script.Hans,
