@@ -219,10 +219,10 @@ html[data-reader-chrome="open"] .chrome-toggle { opacity: 0; pointer-events: non
 .page-head h1.novel-head .novel-couplet { display: flex; flex-direction: column; gap: 0.18em; }
 .page-head h1.novel-head .couplet-line { display: block; }
 .page-head p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; margin-top: 0.625rem; font: 1.0625rem/1.8 var(--serif); color: var(--ink-2); }
-.page-head p span { margin-inline-start: -0.45em; } /* 书名号左边的空半格收掉，和正文对齐 */
+.page-head > p > span[lang]:first-child { margin-inline-start: -0.45em; } /* 书名号左边的空半格收掉，和正文对齐 */
 .page-head p a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.page-head p span a { display: inline; margin-inline: -0.5rem; padding: 0.75rem 0.5rem; } /* 书名回书页。用内边距撑开点按范围，不动排版，书名长了照样折行 */
-.page-head :is(.gloss-toggle, .to-shelf) { margin-inline: calc(-1 * var(--pad)); }
+.page-head > p > span[lang]:first-child a { display: inline; margin-inline: -0.5rem; padding: 0.75rem 0.5rem; } /* 书名回书页。用内边距撑开点按范围，不动排版，书名长了照样折行 */
+.page-head .to-shelf { margin-inline: calc(-1 * var(--pad)); }
 .page-head .work-banner { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-inline-start: 2px solid var(--control-line); background: var(--ground); color: var(--ink-2); font: 0.9375rem/1.6 var(--sans); }
 .page-head .work-model-note summary { cursor: pointer; color: var(--accent-text); font-weight: 500; }
 .page-head .work-model-note p { margin-top: 0.25rem; font-size: 0.875rem; color: var(--ink-2); }

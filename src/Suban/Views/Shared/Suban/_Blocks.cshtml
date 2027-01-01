@@ -294,7 +294,7 @@
         case Gloss g:
             var glossMeta = GlossMeta(g);
             <details class="gloss" open>
-                <summary lang="zh-Hans"><span class="fold-label">白话释义</span></summary>
+                <summary lang="zh-Hans"><span class="fold-label">@(hostOptions?.GlossName ?? "白话释义")</span></summary>
                 <div class="gloss-body">
                     @foreach (var p in g.Paragraphs) {<p>@p</p>}
                     @if (glossMeta.Length > 0)

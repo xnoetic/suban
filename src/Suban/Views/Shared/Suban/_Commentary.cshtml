@@ -3,16 +3,17 @@
     var count = Model.Editions.Count;
     var names = Model.ShortNames;
     var groupId = Model.AnchorId;
+    var hostName = (ViewData["ReaderHost"] as ReaderHostOptions)?.CommentaryName;
 }
 <details class="commentaries" id="@groupId" data-commentary-group>
     <summary lang="zh-Hans">
-        <span class="fold-label">历代古注</span>
+        <span class="fold-label">@(hostName ?? "历代古注")</span>
         <span>@(count > 1 ? $"{count} 种" : names[0])</span>
     </summary>
     <div class="cm-body">
         @if (count > 1)
         {
-            <div class="cm-tabs" role="tablist" hidden aria-label="古注版本" lang="zh-Hans">
+            <div class="cm-tabs" role="tablist" hidden aria-label="@(hostName ?? "古注")版本" lang="zh-Hans">
                 @for (var i = 0; i < count; i++)
                 {
                     var ed = Model.Editions[i];

@@ -1,5 +1,5 @@
 // 阅读页：记住读到哪里，目录跟着走。
-import { draw } from './icon.js';
+import { icon } from './icon.js';
 import { openPanel, closeOnOtherPanel, pager, setPanelOpen } from './reader-ui.js';
 import { paged } from './flow.js';
 import { incense } from './incense.js';
@@ -190,10 +190,12 @@ if (glossToggle) {
   glossToggle.hidden = false;
   const boxes = [...text.querySelectorAll('details.gloss')];
   const key = 'gloss:open';
+  const name = glossToggle.dataset.name || '白话'; // 宿主可以给这一层改名
   const sync = () => {
     const anyOpen = boxes.some((d) => d.open && !d.classList.contains('layer-hidden'));
     glossToggle.setAttribute('aria-pressed', String(anyOpen));
-    draw(glossToggle, anyOpen ? 'fold' : 'unfold', anyOpen ? '收起白话' : '展开白话');
+    const label = (anyOpen ? '收起' : '展开') + name;
+    if (glossToggle.textContent !== label) glossToggle.replaceChildren(icon(anyOpen ? 'fold' : 'unfold'), label);
     document.dispatchEvent(new CustomEvent('dengxia:gloss-state', { detail: { open: anyOpen } }));
   };
   if (get(key) === '0') boxes.forEach((d) => { d.open = false; });

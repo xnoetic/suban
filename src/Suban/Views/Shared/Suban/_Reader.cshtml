@@ -16,6 +16,8 @@
     var coverUrl = host.CoverUrl;
     var (parent, name) = ReaderView.Split(Model.Title);
     var novelHead = isNovel ? ReaderView.SplitNovelHeading(name) : null;
+    var glossName = host.GlossName ?? "白话";
+    var commentaryName = host.CommentaryName ?? "古注";
     ViewData["ReaderView"] = Model;
     var articleClasses = "text"
         + (isModern ? " modern" : "")
@@ -97,6 +99,7 @@
     </div>
     <main id="main" class="page" data-margin-candidate="@(Model.PageAnnotations.SpansByBlockAt.Values.Any(l => l.Any(s => s.Kind != InlineMarkKind.Link)) || Model.PageAnnotations.FootnoteList.Count > 0 || Model.Meta.Layers.Any(l => l.Key == "inote") ? "1" : null)">
         <header class="page-head">
+            @if (host.MastheadSlot is not null) { @host.MastheadSlot }
             @if (novelHead is not null)
             {
                 <h1 class="novel-head" lang="@b.Lang">
@@ -125,7 +128,7 @@
                 }
                 @if (Model.HasGloss)
                 {
-                    <button class="plain sign gloss-toggle" type="button" hidden aria-pressed="true" title="收起白话" aria-label="收起白话"><partial name="Suban/_Icon" model='"fold"' /></button>
+                    <button class="gloss-toggle" type="button" hidden aria-pressed="true" data-name="@glossName"><partial name="Suban/_Icon" model='"fold"' />收起@(glossName)</button>
                 }
                 @if (Model.Meta.XRefs.Count + Model.Meta.Variants.Count > 0)
                 {
@@ -142,8 +145,9 @@
                 }
                 @if (Model.HasCommentary)
                 {
-                    <button class="commentary-toggle" type="button" hidden aria-pressed="false">展开古注</button>
+                    <button class="commentary-toggle" type="button" hidden aria-pressed="false" data-name="@commentaryName">展开@(commentaryName)</button>
                 }
+                @if (host.HeadLineSlot is not null) { @host.HeadLineSlot }
             </p>
         </header>
         <article class="@articleClasses" lang="@b.Lang" data-title="@Model.Title" data-place="@Model.Place" data-book="@dataBook" data-name="@b.Title" data-by="@b.By" data-paper="@b.Cover.Paper" data-ink="@b.Cover.Ink" data-cover-url="@coverUrl" data-share-url="@shareUrl" data-volume="@Model.Volume.Slug" data-ask="@host.EnableAsk" data-archive="@host.EnableArchiveNotice" data-others="@(host.EnableCommunity ? "on" : null)" data-has-parallel="@(Model.HasParallel ? "1" : null)">
@@ -176,4 +180,4 @@
         <button type="button" class="ask-dock" aria-haspopup="dialog" title="问 AI" aria-label="问 AI" hidden><partial name="Suban/_Icon" model='"ask"' /></button>
     }
 </div>
-<script type="application/json" id="reader-meta">@Html.Raw(Model.Meta.ToSafeJson())</script>
+<script type="application/json" id="reader-meta">@Html.Raw(host.Rename(Model.Meta).ToSafeJson())</script>

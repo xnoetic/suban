@@ -60,6 +60,7 @@ public sealed class DemoLibrary
         var vol = TextFormat.ReadVolume("02.md", md, notesInline: false);
         var blocks = vol.Blocks.ToList();
         blocks.Insert(2, new Gloss(["从前庄周梦见自己变成蝴蝶，欣然自得地飞舞着，完全忘了自己原本是庄周。"], "素版示例白话", "示例"));
+        blocks.Insert(3, DemoCommentary("cm-zhuangzi-02"));
         blocks.Add(new DemoNoteBlock("宿主扩展块示意", "宿主站点可通过 CustomBlock + IBlockExtensionRenderer 挂载专属互动组件而不侵入素版内核。"));
         return new Book("zhuangzi", "诸子", "庄子", "战国 庄周", "昔者庄周梦为胡蝶", "先秦道家经典示例。", "公有领域底本")
         {
@@ -70,6 +71,13 @@ public sealed class DemoLibrary
             Volumes = [vol with { Blocks = blocks }],
         };
     }
+
+    /// <summary>两种虚拟注本，注文为示例自拟。</summary>
+    private static CommentaryGroup DemoCommentary(string id) => new(id,
+    [
+        new CommentaryEdition("jia", "甲氏", "示例本", Script.Hans, "素版示例", "自拟", [new CommentaryItem("此句总起，下文皆承此而言。")]),
+        new CommentaryEdition("yi", "乙氏", "示例本", Script.Hans, "素版示例", "自拟", [new CommentaryItem("读此处宜缓，一字一顿方见其意。")]),
+    ]);
 
     private static Book BuildNovel()
     {
@@ -322,7 +330,7 @@ Greetings vary across cultures and seasons.
             Original = Script.Hans,
             Profile = ReadingProfile.Poetry,
             Cover = Covers.ForWork("sushi-ci", "东坡乐府选", "xuan"),
-            Volumes = [vol],
+            Volumes = [vol with { Blocks = [.. vol.Blocks, new Gloss(["上片写暮春景物，下片写墙里墙外两样心情。"], "素版示例", "示例"), DemoCommentary("cm-dielianhua")] }],
         };
     }
 

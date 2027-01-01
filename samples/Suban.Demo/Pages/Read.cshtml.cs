@@ -25,6 +25,15 @@ public sealed class ReadModel(DemoLibrary demo) : PageModel
             EnableShelfButton = false,
             HeaderSlot = new HtmlString($"<p class=\"demo-profile\">文体档位：{b.EffectiveProfile}</p>"),
         };
+        // 诗词这一本演示宿主可改的地方：两层的名字、页头最上面和那一行末尾的插槽
+        if (b.Id == "sushi-ci")
+            HostOptions = HostOptions with
+            {
+                GlossName = "导读",
+                CommentaryName = "注释",
+                MastheadSlot = new HtmlString("<a class=\"demo-mark\" href=\"/\">素版</a>"),
+                HeadLineSlot = new HtmlString("<button class=\"demo-ask\" type=\"button\">问一问</button>"),
+            };
         return Page();
     }
 }

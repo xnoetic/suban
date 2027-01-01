@@ -9,10 +9,11 @@ if (text) {
   if (groups.length > 0 && toggleBtn) {
     toggleBtn.hidden = false;
     const key = 'commentary:open';
+    const name = toggleBtn.dataset.name || '古注'; // 宿主可以给这一层改名
     const sync = () => {
       const anyOpen = groups.some((d) => d.open);
       toggleBtn.setAttribute('aria-pressed', String(anyOpen));
-      toggleBtn.textContent = anyOpen ? '收起古注' : '展开古注';
+      toggleBtn.textContent = (anyOpen ? '收起' : '展开') + name;
     };
     if (get(key) === '1') groups.forEach((d) => { d.open = true; });
     sync();
