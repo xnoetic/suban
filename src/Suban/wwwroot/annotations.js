@@ -32,6 +32,7 @@ if (text && metaEl) {
       <button type="button" class="plain sign shut ann-pop-close" title="关上" aria-label="关上注释"></button>
     </div>
     <div class="ann-pop-body" id="ann-content" aria-live="polite"></div>
+    <p class="ann-credit" hidden></p>
     <div class="ann-pop-foot">
       <div class="ann-pop-nav">
         <button type="button" class="plain ann-prev" aria-label="上一条">← 上一条</button>
@@ -49,6 +50,7 @@ if (text && metaEl) {
   const kindEl = pop.querySelector('.ann-pop-kind');
   const badgeEl = pop.querySelector('.ann-pop-badge');
   const bodyEl = pop.querySelector('.ann-pop-body');
+  const creditEl = pop.querySelector('.ann-credit');
   const prevBtn = pop.querySelector('.ann-prev');
   const nextBtn = pop.querySelector('.ann-next');
   const counterEl = pop.querySelector('.ann-counter');
@@ -110,14 +112,21 @@ if (text && metaEl) {
     return paragraph.textContent;
   }
 
+  function showAnnotationCredit(kind) {
+    const credit = kind === 'inote' || kind === 'fnref' ? meta.annotationCredit : '';
+    creditEl.textContent = credit || '';
+    creditEl.hidden = !credit;
+  }
+
   function renderBody(kind, hostEl) {
     bodyEl.replaceChildren();
     badgeEl.hidden = true;
     badgeEl.textContent = '';
+    showAnnotationCredit(kind);
 
     if (kind === 'inote') {
       pop.dataset.tone = 'zhe';
-      kindEl.textContent = '原书夹注';
+      kindEl.textContent = meta.inlineNoteName || '原书夹注';
       const p = document.createElement('p');
       p.className = 'ann-inote-text';
       p.lang = text.lang;

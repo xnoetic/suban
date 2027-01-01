@@ -31,6 +31,9 @@ public sealed class ReadModel(DemoLibrary demo) : PageModel
             {
                 GlossName = "导读",
                 CommentaryName = "注释",
+                InlineNoteName = "注释",
+                AnnotationModel = "示例模型",
+                AnnotationVersion = "v1",
                 MastheadSlot = new HtmlString("<a class=\"demo-mark\" href=\"/\">素版</a>"),
                 HeadLineSlot = new HtmlString("<button class=\"demo-ask\" type=\"button\">问一问</button>"),
             };
