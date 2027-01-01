@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Suban;
 using Xunit;
@@ -95,6 +97,18 @@ public sealed class ReaderHostOptionsTests(WebApplicationFactory<Program> factor
         var blank = new ReaderHostOptions { AnnotationCredit = "由 {model} 生成" }.Rename(meta);
         Assert.Null(blank.AnnotationCredit);
         Assert.Same(meta, ReaderHostOptions.Default.Rename(meta));
+    }
+
+    [Fact]
+    public void InlineNoteScreenReaderLabelUsesTheHostName()
+    {
+        var encoder = HtmlEncoder.Create(UnicodeRanges.All);
+        var seq = 0;
+        var html = InlineHtmlRenderer.Render("昔者庄周梦为胡蝶（自喻适志与）。", [], encoder, ref seq, inlineNoteLabel: "注释");
+        Assert.Contains("aria-label=\"展开注释\"", html);
+        Assert.DoesNotContain("原书夹注", html);
+        seq = 0;
+        Assert.Contains("aria-label=\"展开原书夹注\"", InlineHtmlRenderer.Render("庄周（注）", [], encoder, ref seq));
     }
 
     [Fact]

@@ -1103,7 +1103,8 @@ public static partial class InlineHtmlRenderer
         bool allowInlineNotes = true,
         bool allowMath = false,
         IReadOnlyDictionary<string, FootnoteItem>? footnotes = null,
-        bool allowRuby = false)
+        bool allowRuby = false,
+        string inlineNoteLabel = "原书夹注")
     {
         var hasParens = allowInlineNotes && text.Contains('（');
         var maths = allowMath ? MathSyntax.FindSpans(text) : [];
@@ -1224,7 +1225,7 @@ public static partial class InlineHtmlRenderer
             }
             if (noteIndex < notes.Count && at == notes[noteIndex].End)
             {
-                html.Append("</span><button type=\"button\" class=\"inote-pin\" data-ui=\"1\" aria-expanded=\"false\" aria-label=\"展开原书夹注\"></button></span>");
+                html.Append("</span><button type=\"button\" class=\"inote-pin\" data-ui=\"1\" aria-expanded=\"false\" aria-label=\"展开").Append(encoder.Encode(inlineNoteLabel)).Append("\"></button></span>");
                 noteIndex++;
             }
             foreach (var (s, _) in marks)

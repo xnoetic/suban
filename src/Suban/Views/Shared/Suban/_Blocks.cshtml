@@ -23,6 +23,7 @@
     var isNovel = reader?.IsNovel == true;
     var footnoteMap = reader?.FootnoteMap;
     var inlineSeq = 0;
+    var inlineNoteLabel = string.IsNullOrWhiteSpace(hostOptions?.InlineNoteName) ? "原书夹注" : hostOptions.InlineNoteName.Trim();
     string Tone(string key) => reader?.Meta.Layers.FirstOrDefault(l => l.Key == key)?.Tone ?? Annotations.ToneOf(key);
 
     string RenderPart(string text, int blockAt, int offset = 0, bool allowInlineNotes = true, bool last = true, bool allowMath = true)
@@ -31,7 +32,7 @@
         if ((!last || offset > 0) && spans.Count > 0)
             spans = InlineHtmlRenderer.Slice(spans, offset, text.EnumerateRunes().Count(), last);
         return InlineHtmlRenderer.Render(text, spans, Encoder, ref inlineSeq, !isModern && allowInlineNotes,
-            allowMath: isModern && allowMath, footnotes: footnoteMap, allowRuby: isModern);
+            allowMath: isModern && allowMath, footnotes: footnoteMap, allowRuby: isModern, inlineNoteLabel: inlineNoteLabel);
     }
 
     IHtmlContent RenderText(string text, int blockAt, int labelOffset = 0, bool allowInlineNotes = true, bool last = true) =>
@@ -53,7 +54,7 @@
             var length = line.EnumerateRunes().Count();
             var spans = InlineHtmlRenderer.Slice(reader?.SpansFor(st.At) ?? [], offset, length, last, separatorAfter: !last);
             sb.Append("<span class=\"").Append(cls).Append("\">")
-              .Append(InlineHtmlRenderer.Render(line, spans, Encoder, ref inlineSeq, allowInlineNotes: false, allowMath: false, footnotes: footnoteMap, allowRuby: isModern));
+              .Append(InlineHtmlRenderer.Render(line, spans, Encoder, ref inlineSeq, allowInlineNotes: false, allowMath: false, footnotes: footnoteMap, allowRuby: isModern, inlineNoteLabel: inlineNoteLabel));
             if (last) sb.Append(RenderAttachedHtml(st.At));
             sb.Append("</span>");
             if (!last) sb.Append('\n');
@@ -385,7 +386,7 @@
                         {
                             var length = cell.EnumerateRunes().Count();
                             var spans = InlineHtmlRenderer.Slice(tableSpans, offset, length, last: false, separatorAfter: true);
-                            <td class="@(isModern && ReaderView.IsCompactCell(cell) ? "compact" : null)" data-at="@(t.At >= 0 ? t.At + offset : (int?)null)">@Html.Raw(InlineHtmlRenderer.Render(cell, spans, Encoder, ref inlineSeq, allowInlineNotes: !isModern, allowMath: isModern, footnotes: footnoteMap, allowRuby: isModern))</td>
+                            <td class="@(isModern && ReaderView.IsCompactCell(cell) ? "compact" : null)" data-at="@(t.At >= 0 ? t.At + offset : (int?)null)">@Html.Raw(InlineHtmlRenderer.Render(cell, spans, Encoder, ref inlineSeq, allowInlineNotes: !isModern, allowMath: isModern, footnotes: footnoteMap, allowRuby: isModern, inlineNoteLabel: inlineNoteLabel))</td>
                             // 与 Library.PlainText 一致，列之间的 | 与行之间的换行各占一字。
                             offset += length + 1;
                         }
