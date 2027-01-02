@@ -327,7 +327,7 @@ public static class SubanFragmentRenderer
                     features.Add("白话释义");
                     sb.Append("<details class=\"gloss\" open><summary lang=\"zh-Hans\"><span class=\"fold-label\">白话释义</span></summary><div class=\"gloss-body\">");
                     foreach (var gp in g.Paragraphs)
-                        sb.Append("<p>").Append(Encoder.Encode(gp)).Append("</p>");
+                        sb.Append("<p>").Append(EnrichmentMarkdown.RenderGlossInline(gp, Encoder)).Append("</p>");
                     if (g.Meta is { Length: > 0 } glossMeta)
                         sb.Append("<details class=\"origin\" lang=\"zh-Hans\"><summary>").Append(Encoder.Encode(g.OriginLabel))
                           .Append("</summary><p>").Append(Encoder.Encode(glossMeta)).Append("</p></details>");

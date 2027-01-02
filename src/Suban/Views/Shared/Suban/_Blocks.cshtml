@@ -293,7 +293,7 @@
             <details class="gloss" open>
                 <summary lang="zh-Hans"><span class="fold-label">@(hostOptions?.GlossName ?? "白话释义")</span></summary>
                 <div class="gloss-body">
-                    @foreach (var p in g.Paragraphs) {<p>@p</p>}
+                    @foreach (var p in g.Paragraphs) {<p>@Html.Raw(EnrichmentMarkdown.RenderGlossInline(p, Encoder))</p>}
                     @if (glossMeta.Length > 0)
                     {
                         <details class="origin" lang="zh-Hans"><summary>@g.OriginLabel</summary><p>@glossMeta</p></details>

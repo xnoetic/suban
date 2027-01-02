@@ -1,3 +1,5 @@
+@using System.Text.Encodings.Web
+@inject HtmlEncoder Encoder
 @model CommentaryGroup
 @{
     var count = Model.Editions.Count;
@@ -38,19 +40,19 @@
                     {
                         if (item.IsHeading)
                         {
-                            <p class="cm-title"><b>@item.Text</b></p>
+                            <p class="cm-title"><b>@Html.Raw(EnrichmentMarkdown.RenderCommentaryInline(item.Text, Encoder))</b></p>
                         }
                         else if (item.IsQuote)
                         {
-                            <blockquote class="cm-quote">@item.Text</blockquote>
+                            <blockquote class="cm-quote">@Html.Raw(EnrichmentMarkdown.RenderCommentaryInline(item.Text, Encoder))</blockquote>
                         }
                         else if (item.Label is { } lbl)
                         {
-                            <p class="cm-para"><b>@lbl</b>@item.Text</p>
+                            <p class="cm-para"><b>@lbl</b>@Html.Raw(EnrichmentMarkdown.RenderCommentaryInline(item.Text, Encoder))</p>
                         }
                         else
                         {
-                            <p class="cm-para">@item.Text</p>
+                            <p class="cm-para">@Html.Raw(EnrichmentMarkdown.RenderCommentaryInline(item.Text, Encoder))</p>
                         }
                     }
                 </div>
