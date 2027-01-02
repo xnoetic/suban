@@ -3,7 +3,7 @@ import { icon } from './icon.js';
 import { get, set } from './store.js';
 import { THEMES, buildShareUrl, formatCardDate, normalizeSharePrefs, resolveColor, sanitizeFilename } from './share-card-core.js';
 import { KaiFontError, MAX_NOTE_RUNES, canvasToBlob, renderShareCardCanvas } from './share-card-render.js';
-import { mobilePreview, prepareShare, pressGuard, saveRoute, shareHint } from './share-card-mobile.js';
+import { mobilePreview, openWechat, prepareShare, pressGuard, saveRoute, shareHint } from './share-card-mobile.js';
 
 const PREFS_KEY = 'dengxia:share-card-prefs';
 
@@ -208,6 +208,7 @@ function syncActions() {
   modal.title.textContent = view === 'save' ? '保存到相册' : '分享图片';
   modal.options.hidden = original;
   modal.backBtn.hidden = !original;
+  modal.wechatBtn.hidden = !(mobile && view === 'share' && !share && canRelay());
   modal.shareBtn.hidden = !mobile || (original && !share);
   modal.shareLabel.textContent = original ? '系统分享' : '分享图片';
   modal.saveBtn.hidden = original;
@@ -215,7 +216,7 @@ function syncActions() {
   modal.saveBtn.classList.toggle('primary', !mobile);
   // 图没好时只是变淡，点了照样回话，不做成点不动的死按钮。
   for (const btn of [modal.shareBtn, modal.saveBtn]) btn.setAttribute('aria-disabled', String(mobile && !blob));
-  modal.copyBtn.hidden = !canCopyImage() || (mobile && (!original || !!share));
+  modal.copyBtn.hidden = !canCopyImage() || (mobile && (!original || !!share || !modal.wechatBtn.hidden));
   modal.hint.hidden = !mobile;
   if (mobile) modal.hint.textContent = blob ? shareHint(view, !!share, navigator.userAgent) : '正在生成图片…';
 }
@@ -237,31 +238,41 @@ function notReady() {
   else schedulePaint();
 }
 
+const canRelay = () => saveRoute(false, navigator.userAgent) === 'download';
+
+/** 系统分享用不了：放大原图；安卓同时把图存下来，再给一颗「打开微信」。同一张图只下载一次。 */
+function relay() {
+  switchView('share');
+  if (!canRelay() || state.saved === state.blob) return;
+  state.saved = state.blob;
+  downloadBlob(state.blob, state.filename);
+}
+
 async function shareImage(saving = state?.view === 'save') {
   const current = state;
   if (!current) return;
   if (!current.blob) return notReady();
-  if (!current.share) return switchView('share');
+  if (!current.share) return relay();
   const data = current.share;
   const startedAt = performance.now();
   const live = () => state === current && current.share === data;
-  const fallback = (why) => {
+  const fallback = () => {
     if (!live()) return;
     current.share = null;
-    switchView(saving ? 'save' : 'share');
-    // 各家浏览器失败的原因不一样，把原话带上，读者截图就能对症。
-    setStatus(`系统分享没有打开，请长按图片保存或转发。（${why}，${Math.round(performance.now() - startedAt)} 毫秒）`, true);
+    if (saving) switchView('save');
+    else relay();
+    setStatus(saving || !canRelay() ? '系统分享没有打开，请长按图片保存或转发。' : '这个浏览器打不开系统分享，已改为先存图片。', true);
   };
   setStatus(saving ? '请在弹出的菜单里选「存储图像」' : '正在打开系统分享…');
   // 有的浏览器收下请求却不弹菜单也不报错：等一会儿页面还在前台，就退回放大原图长按。
-  const silent = setTimeout(() => { if (!document.hidden && document.hasFocus()) fallback('没有回音'); }, 2500);
+  const silent = setTimeout(() => { if (!document.hidden && document.hasFocus()) fallback(); }, 2500);
   try {
     // 必须在这次点按里直接唤起系统菜单，等异步绘图后再调会丢失手势授权。
     await navigator.share(data);
     if (live()) setStatus('');
   } catch (err) {
     // 人来不及这么快点取消：刚调用就说「取消」的，其实是没弹出来。Chromium 内部出错也报 AbortError，只有原话不同。
-    if (err?.name !== 'AbortError' || /failed|could not/i.test(err.message) || performance.now() - startedAt < 400) fallback(`${err?.name}: ${err?.message}`);
+    if (err?.name !== 'AbortError' || /failed|could not/i.test(err.message) || performance.now() - startedAt < 400) fallback();
     else if (live()) setStatus('');
   } finally {
     clearTimeout(silent);
@@ -447,6 +458,7 @@ function buildModal() {
       switchView('save');
       if (route === 'download') {
         // 有的浏览器不理网页下载又不报错，所以同时放大原图，留一条长按的路。
+        state.saved = state.blob;
         downloadBlob(state.blob, state.filename);
         setStatus('已交给浏览器下载，相册里没有就长按图片保存');
       }
@@ -475,7 +487,13 @@ function buildModal() {
     }
   });
 
-  actions.append(shareBtn, saveBtn, copyBtn, backBtn);
+  const wechatBtn = Object.assign(el('button', 'button primary', '打开微信'), { type: 'button' });
+  wechatBtn.hidden = true;
+  press.bind(wechatBtn, () => openWechat(() => {
+    if (state?.view === 'share') setStatus('没能打开微信，请自己切到微信，从相册里选这张图。', true);
+  }));
+
+  actions.append(shareBtn, wechatBtn, saveBtn, copyBtn, backBtn);
   // 选项多了自己滚，操作按钮始终留在底边。
   const options = el('div', 'sc-options');
   options.append(themeSec, typoRow, optSec);
@@ -527,7 +545,7 @@ function buildModal() {
     behind: [], root, panel, title, closeBtn, stage, img, truncNote, options, hint,
     themeBtns, fontBtns, sizeBtns,
     noteToggle, noteBox, noteInput, dateToggle, qrToggle,
-    status, shareBtn, shareLabel, saveBtn, copyBtn, backBtn,
+    status, shareBtn, shareLabel, saveBtn, copyBtn, backBtn, wechatBtn,
   };
 }
 
@@ -562,6 +580,7 @@ export function openShareCard(payload, onClose) {
     view: 'edit',
     share: null,
     blob: null,
+    saved: null,
     painting: null,
     previewUrl: '',
     onClose,

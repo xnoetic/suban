@@ -78,6 +78,15 @@ export function pressGuard(viewOf, now = () => performance.now()) {
   };
 }
 
+/**
+ * 有的安卓浏览器报告能分享文件，真分享时却立刻报 Share failed，系统菜单根本没弹出来。
+ * 网页不能直接把图片塞给微信，只能先存图，再把微信叫起来。叫不起来时页面还在前台，由 onStuck 说明。
+ */
+export function openWechat(onStuck, page = globalThis) {
+  page.location.href = 'weixin://';
+  page.setTimeout(() => { if (!page.document.hidden && page.document.hasFocus()) onStuck(); }, 2000);
+}
+
 export function shareHint(view, native, userAgent) {
   const wechat = /MicroMessenger/i.test(userAgent);
   if (view === 'save') {
@@ -90,5 +99,6 @@ export function shareHint(view, native, userAgent) {
   // 微信里长按总能直接转发，系统分享菜单里却不一定有微信自己。
   if (wechat) return '长按图片，选择「发送给朋友」';
   if (native) return '在系统分享菜单中选择微信等应用';
+  if (saveRoute(native, userAgent) === 'download') return '已交给浏览器下载，没有就长按保存，再到微信从相册发送';
   return '长按图片保存，再到微信里从相册发送';
 }

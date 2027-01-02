@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
-import { mobilePreview, prepareShare, pressGuard, saveRoute, shareHint } from '../../../src/Suban/wwwroot/share-card-mobile.js';
+import { mobilePreview, openWechat, prepareShare, pressGuard, saveRoute, shareHint } from '../../../src/Suban/wwwroot/share-card-mobile.js';
 
 const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
 const filename = '灯下-庄子.png';
@@ -102,4 +102,16 @@ test('一次点按只算一下：连发的 click 不会又切回来，只有 poi
   clock = 4000; view = 'edit'; save.send('pointerdown'); save.send('pointercancel'); save.send('pointerup');
   t.mock.timers.tick(350);
   assert.equal(log.length, 3, '滑动不算点按');
+});
+
+test('叫起微信；没叫起来、页面还在前台时才说明', () => {
+  for (const [hidden, told] of [[true, 0], [false, 1]]) {
+    let later;
+    let stuck = 0;
+    const page = { location: {}, document: { hidden, hasFocus: () => !hidden }, setTimeout: (f) => { later = f; } };
+    openWechat(() => { stuck++; }, page);
+    assert.equal(page.location.href, 'weixin://');
+    later();
+    assert.equal(stuck, told);
+  }
 });
