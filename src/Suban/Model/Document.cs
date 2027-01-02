@@ -75,18 +75,18 @@ public sealed record Book(string Id, string Subject, string Title, string By, st
     /// <summary>实际生效的文体档位。</summary>
     public ReadingProfile EffectiveProfile => Profile != ReadingProfile.Auto
         ? Profile
-        : Era is "现代" or "民国" ? ReadingProfile.ModernProse
+        : Library.IsModernEra(Era) ? ReadingProfile.ModernProse
         : Subject is "小说" or "小說" ? ReadingProfile.Novel
         : ReadingProfile.Classical;
 
     /// <summary>
     /// 是否启用编号脚注、旁注与「注释」节弹出式注释。
-    /// 为 null 时沿用默认规则（非书稿的现代、民国书目自动启用）；设为 true 或 false 时显式覆盖。
+    /// 为 null 时沿用默认规则（非书稿的现代、民国与西方近世年代书目自动启用）；设为 true 或 false 时显式覆盖。
     /// </summary>
     public bool? EnableTextbookFootnotes { get; init; }
 
     /// <summary>本书实际是否启用编号脚注与弹出式注释。</summary>
-    public bool UsesTextbookFootnotes => EnableTextbookFootnotes ?? (!IsWork && Era is "现代" or "民国");
+    public bool UsesTextbookFootnotes => EnableTextbookFootnotes ?? (!IsWork && Library.IsModernEra(Era));
 
     /// <summary>
     /// 是否对正文中的括号注音（拼音/振假名）启用 &lt;ruby&gt; 排版。
@@ -345,14 +345,18 @@ public abstract record CustomBlock : Block
 /// </summary>
 public sealed partial class Library
 {
-    /// <summary>源流支持的全部朝代次序；实际页面只显示已有书的朝代。</summary>
+    /// <summary>源流支持的全部年代次序（含中国朝代与西方近现代世纪）；实际页面只显示已有书的年代。</summary>
     public static readonly string[] Eras =
     [
         "先秦", "春秋", "战国", "先秦至汉", "秦", "汉", "三国", "魏晋", "晋", "南北朝",
-        "隋", "唐", "五代", "宋", "辽", "金", "元", "明", "清", "民国", "现代",
+        "隋", "唐", "五代", "宋", "辽", "金", "元", "明", "清",
+        "17世纪", "18世纪", "19世纪", "民国", "20世纪", "现代",
     ];
 
-    /// <summary>窄屏上相邻的朝代合用一个通行的名字，这样一行放得下；没有列出的照原名。</summary>
+    /// <summary>是否为现代或西方近现代散文/专著年代，用于文体、脚注与对照语对的默认推导。</summary>
+    public static bool IsModernEra(string? era) => era is "现代" or "民国" or "17世纪" or "18世纪" or "19世纪" or "20世纪";
+
+    /// <summary>窄屏上相邻的年代合用一个通行的名字，这样一行放得下；没有列出的照原名。</summary>
     public static string Period(string era) => era switch
     {
         "春秋" or "战国" => "先秦",
@@ -360,6 +364,7 @@ public sealed partial class Library
         "三国" or "晋" => "魏晋",
         "隋" or "唐" => "隋唐",
         "辽" or "金" => "辽金",
+        "17世纪" or "18世纪" or "19世纪" => "近代",
         _ => era,
     };
 

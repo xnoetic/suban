@@ -94,12 +94,30 @@ public sealed class TextFormatAndProfilesTests
         var classical = new Book("a", "诸子", "庄子", "庄周", "梦", "", "") { Era = "战国", Cover = cover };
         var novel = new Book("b", "小说", "红楼梦", "曹雪芹", "梦", "", "") { Era = "清", Cover = cover };
         var modern = new Book("c", "物理", "物理", "编", "力", "", "") { Era = "现代", Cover = cover };
+        var western18 = new Book("w18", "经济", "论人口", "作者", "population", "", "") { Era = "18世纪", Cover = cover };
+        var western19 = new Book("w19", "经济", "论法则", "作者", "la loi", "", "") { Era = "19世纪", Cover = cover };
         var explicitPoetry = new Book("d", "文学", "诗选", "苏轼", "月", "", "") { Era = "宋", Profile = ReadingProfile.Poetry, Cover = cover };
 
         Assert.Equal(ReadingProfile.Classical, classical.EffectiveProfile);
         Assert.Equal(ReadingProfile.Novel, novel.EffectiveProfile);
         Assert.Equal(ReadingProfile.ModernProse, modern.EffectiveProfile);
+        Assert.Equal(ReadingProfile.ModernProse, western18.EffectiveProfile);
+        Assert.Equal(ReadingProfile.ModernProse, western19.EffectiveProfile);
+        Assert.True(western18.UsesTextbookFootnotes);
         Assert.Equal(ReadingProfile.Poetry, explicitPoetry.EffectiveProfile);
+
+        Assert.Contains("17世纪", Library.Eras);
+        Assert.Contains("18世纪", Library.Eras);
+        Assert.Contains("19世纪", Library.Eras);
+        Assert.Contains("20世纪", Library.Eras);
+        Assert.True(Array.IndexOf(Library.Eras, "清") < Array.IndexOf(Library.Eras, "18世纪"));
+        Assert.True(Array.IndexOf(Library.Eras, "18世纪") < Array.IndexOf(Library.Eras, "19世纪"));
+        Assert.True(Array.IndexOf(Library.Eras, "19世纪") < Array.IndexOf(Library.Eras, "民国"));
+        Assert.True(Array.IndexOf(Library.Eras, "民国") < Array.IndexOf(Library.Eras, "20世纪"));
+        Assert.Equal("近代", Library.Period("17世纪"));
+        Assert.Equal("近代", Library.Period("18世纪"));
+        Assert.Equal("近代", Library.Period("19世纪"));
+        Assert.Equal("20世纪", Library.Period("20世纪"));
     }
 
     [Fact]

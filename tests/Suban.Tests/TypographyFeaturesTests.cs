@@ -195,6 +195,73 @@ public sealed class TypographyFeaturesTests
     }
 
     [Fact]
+    public void ParallelTracks_DetectsFrenchAndGermanSourceLabelsAndDefaultsOn()
+    {
+        var scripts = ScriptTables.LoadDefault();
+        var catalog = new List<Book>
+        {
+            new("fr-demo", "经济", "法文示例", "作者", "Ce qu'on voit", "简介", "来源")
+            {
+                Era = "19世纪",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("fr-demo", "法文示例", "xuan"),
+            },
+            new("de-demo", "经济", "德文示例", "作者", "Die Wirtschaft", "简介", "来源")
+            {
+                Era = "19世纪",
+                Original = Script.Hans,
+                Cover = Covers.ForWork("de-demo", "德文示例", "song"),
+            },
+        };
+        var texts = new Dictionary<string, string>
+        {
+            ["fr-demo/full.md"] = """
+                # 法文示例 全文
+
+                Ce qu'on voit et ce qu'on ne voit pas dans les échanges économiques pour une société libre et prospère.
+                """,
+            ["fr-demo/parallel/zh.md"] = """
+                # 法文示例 · 中文译文
+
+                - 轨道：中文译文
+                - 语言：zh-Hans
+                - 原字：zh-Hans
+                - 对齐：paragraph
+
+                ## full
+
+                在自由而繁荣的社会里，经济交换中看得见的与看不见的。
+                """,
+            ["de-demo/full.md"] = """
+                # 德文示例 全文
+
+                Die Wirtschaft und die Güter für den menschlichen Bedarf werden nicht durch Zufall, sondern durch Überlegung geordnet.
+                """,
+            ["de-demo/parallel/zh.md"] = """
+                # 德文示例 · 中文译文
+
+                - 轨道：中文译文
+                - 语言：zh-Hans
+                - 原字：zh-Hans
+                - 对齐：paragraph
+
+                ## full
+
+                满足人类需求的经济与财货并非出于偶然，而是通过思虑加以安排。
+                """,
+        };
+
+        var libs = Library.Load(catalog, texts, scripts);
+        var frView = ReaderView.OfVolume(libs[Script.Hans].Find("fr-demo")!, "full")!;
+        var deView = ReaderView.OfVolume(libs[Script.Hans].Find("de-demo")!, "full")!;
+
+        Assert.True(frView.Meta.Parallel!.DefaultOn);
+        Assert.Equal(("Français", "fr"), (frView.Meta.Parallel.SourceLabel, frView.Meta.Parallel.SourceLang));
+        Assert.True(deView.Meta.Parallel!.DefaultOn);
+        Assert.Equal(("Deutsch", "de"), (deView.Meta.Parallel.SourceLabel, deView.Meta.Parallel.SourceLang));
+    }
+
+    [Fact]
     public void ParallelTracks_KeepsBackwardCompatWithoutTablesAndRejectsBadTableShape()
     {
         var scripts = ScriptTables.LoadDefault();

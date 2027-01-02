@@ -309,6 +309,60 @@ public static partial class ParallelTracks
             Entries: entries);
     }
 
+    private static readonly HashSet<string> EnglishHints = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "and", "of", "to", "in", "that", "is", "for", "with", "was", "are", "this", "by", "not", "from", "have", "which", "their", "would",
+    };
+
+    private static readonly HashSet<string> FrenchHints = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "les", "des", "une", "dans", "pour", "pas", "que", "qui", "est", "sont", "avec", "sur", "mais", "nous", "vous", "cette", "elle", "tout", "plus", "comme", "aux", "par",
+    };
+
+    private static readonly HashSet<string> GermanHints = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "der", "die", "das", "und", "nicht", "ein", "eine", "von", "mit", "ist", "sind", "werden", "auch", "sich", "auf", "dem", "den", "des", "für", "über", "durch",
+    };
+
+    private static (string Label, string Badge, string Lang, string Kind) DetectLatinLanguage(string sample)
+    {
+        int en = 0, fr = 0, de = 0;
+        foreach (var ch in sample)
+        {
+            if (ch is 'é' or 'è' or 'ê' or 'à' or 'ç' or 'ù' or 'î' or 'ô' or 'œ' or 'É' or 'È' or 'Ê' or 'À' or 'Ç' or 'Œ')
+                fr += 2;
+            else if (ch is 'ä' or 'ö' or 'ü' or 'ß' or 'Ä' or 'Ö' or 'Ü')
+                de += 2;
+        }
+
+        var start = -1;
+        for (var i = 0; i <= sample.Length; i++)
+        {
+            var isLetter = i < sample.Length && ForeignText.IsLatin(sample[i]);
+            if (isLetter)
+            {
+                if (start < 0) start = i;
+            }
+            else if (start >= 0)
+            {
+                var word = sample[start..i];
+                if (word.Length >= 2)
+                {
+                    if (EnglishHints.Contains(word)) en++;
+                    if (FrenchHints.Contains(word)) fr++;
+                    if (GermanHints.Contains(word)) de++;
+                }
+                start = -1;
+            }
+        }
+
+        if (fr >= 4 && fr > en * 1.2 && fr >= de)
+            return ("Français", "原文", "fr", "foreign");
+        if (de >= 4 && de > en * 1.2 && de > fr)
+            return ("Deutsch", "原文", "de", "foreign");
+        return ("English", "原文", "en", "en");
+    }
+
     private static (string Label, string Badge, string Lang, string Kind) DetectSourceMeta(
         Book book,
         IReadOnlyList<Block> blocks,
@@ -318,26 +372,33 @@ public static partial class ParallelTracks
         var cyrillic = 0;
         var kana = 0;
         var cjk = 0;
+        var sample = new System.Text.StringBuilder(512);
         foreach (var b in blocks)
         {
             if (!IsAlignableBlock(b, annotations.AbsorbedSet)) continue;
-            foreach (var ch in Library.PlainText(b))
+            var plain = Library.PlainText(b);
+            if (sample.Length < 1200)
+            {
+                if (sample.Length > 0) sample.Append(' ');
+                sample.Append(plain.Length > 1200 - sample.Length ? plain[..(1200 - sample.Length)] : plain);
+            }
+            foreach (var ch in plain)
             {
                 if (ForeignText.IsLatin(ch)) latin++;
                 else if (ForeignText.IsCyrillic(ch)) cyrillic++;
                 else if (ForeignText.IsKana(ch)) kana++;
                 else if (ForeignText.IsHan(ch)) cjk++;
             }
-            if (latin + cyrillic + kana + cjk >= 400) break;
+            if (latin + cyrillic + kana + cjk >= 400 && sample.Length >= 600) break;
         }
 
         if (latin > cjk && latin >= 20 && latin >= cyrillic && latin >= kana)
-            return ("English", "原文", "en", "en");
+            return DetectLatinLanguage(sample.ToString());
         if (cyrillic > cjk && cyrillic >= 20)
             return ("Русский", "原文", "ru", "foreign");
         if (kana >= 12 && kana * 3 >= cjk)
             return ("日本語", "原文", "ja", "foreign");
-        if (book.Era is "现代" or "民国")
+        if (Library.IsModernEra(book.Era))
             return ("原文", "正文", book.Lang, "modern");
         return ("原文", "古文底本", book.Lang, "classical");
     }
@@ -569,7 +630,7 @@ public static partial class ParallelTracks
         }
         if (latin > cjk && latin >= 20)
             return ParallelProfiles.EnZh;
-        return book.Era is "现代" or "民国" ? ParallelProfiles.Equal : ParallelProfiles.ClassicalModern;
+        return Library.IsModernEra(book.Era) ? ParallelProfiles.Equal : ParallelProfiles.ClassicalModern;
     }
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9_-]*$")]
