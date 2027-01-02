@@ -746,7 +746,15 @@ export async function renderShareCardCanvas(payload, opts) {
 
 export function canvasToBlob(canvas, type = 'image/png', quality) {
   return new Promise((resolve, reject) => {
+    // 有的手机浏览器 toBlob 不回音，等 4 秒就改走 data URL。
+    const timer = setTimeout(() => {
+      try {
+        const [head, body] = canvas.toDataURL(type, quality).split(',');
+        resolve(new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: /:(.*?);/.exec(head)[1] }));
+      } catch (err) { reject(err); }
+    }, 4000);
     canvas.toBlob((blob) => {
+      clearTimeout(timer);
       if (blob) resolve(blob);
       else reject(new Error('图片生成失败'));
     }, type, quality);

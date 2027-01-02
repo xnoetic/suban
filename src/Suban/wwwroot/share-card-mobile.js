@@ -34,6 +34,50 @@ export function prepareShare(blob, filename, browser = navigator, FileType = glo
   }
 }
 
+/**
+ * 「保存到相册」怎么走：安卓直接下载，相册多半会自动收录；苹果的网页下载只进「文件」，
+ * 要经系统菜单的「存储图像」才进相册；微信里两样都不行，只能长按。iPad 会自称 Macintosh。
+ */
+export function saveRoute(native, userAgent = '') {
+  if (/MicroMessenger/i.test(userAgent)) return 'hold';
+  if (/iPhone|iPad|iPod|Macintosh/i.test(userAgent)) return native ? 'share' : 'hold';
+  return 'download';
+}
+
+/**
+ * 底部按钮的点按，一次点按只算一下。有的安卓浏览器会连发两下 click：第一下切到放大原图，
+ * 「返回编辑」正好顶到手指底下，第二下又切回来，看着像没反应；也有的只给 pointerup 不给 click。
+ */
+export function pressGuard(viewOf, now = () => performance.now()) {
+  let last = { at: -Infinity };
+  return {
+    reset() { last = { at: -Infinity }; },
+    bind(btn, run) {
+      let down = null;
+      let timer = 0;
+      const fire = () => {
+        clearTimeout(timer);
+        const at = now();
+        const view = viewOf();
+        // 同一颗连着来，或画面刚切过去、落在新露出的按钮上，都是同一次点按的余波。
+        if (at - last.at < 600 && (last.btn === btn || last.view !== view)) return;
+        last = { at, btn, view };
+        run();
+      };
+      btn.addEventListener('click', fire);
+      btn.addEventListener('pointerdown', (e) => { down = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY }; });
+      btn.addEventListener('pointercancel', () => { down = null; });
+      btn.addEventListener('pointerup', (e) => {
+        const from = down;
+        down = null;
+        if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 12) return;
+        clearTimeout(timer);
+        timer = setTimeout(fire, 350);
+      });
+    },
+  };
+}
+
 export function shareHint(view, native, userAgent) {
   const wechat = /MicroMessenger/i.test(userAgent);
   if (view === 'save') {

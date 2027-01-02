@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
-import { mobilePreview, prepareShare, shareHint } from '../../../src/Suban/wwwroot/share-card-mobile.js';
+import { mobilePreview, prepareShare, pressGuard, saveRoute, shareHint } from '../../../src/Suban/wwwroot/share-card-mobile.js';
 
 const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
 const filename = '灯下-庄子.png';
@@ -68,4 +68,38 @@ test('微信内置浏览器与系统浏览器分别提示发送和存图途径�
   assert.doesNotMatch(shareHint('save', false, 'iPad'), /系统分享/);
   assert.match(shareHint('share', false, 'Android'), /长按.*微信/);
   assert.match(shareHint('save', false, 'Android'), /长按.*保存图片/);
+});
+
+test('安卓直接下载，苹果走系统菜单，微信与不支持时长按', () => {
+  assert.equal(saveRoute(true, 'Android Chrome'), 'download');
+  assert.equal(saveRoute(false, 'Android Quark'), 'download');
+  assert.equal(saveRoute(true, 'iPhone'), 'share');
+  assert.equal(saveRoute(true, 'Macintosh'), 'share');
+  assert.equal(saveRoute(false, 'iPhone'), 'hold');
+  assert.equal(saveRoute(true, 'Android MicroMessenger/8.0'), 'hold');
+});
+
+test('一次点按只算一下：连发的 click 不会又切回来，只有 pointerup 也算数', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let clock = 0;
+  let view = 'edit';
+  const log = [];
+  const button = () => { const on = {}; return { addEventListener: (k, f) => { on[k] = f; }, send: (k) => on[k]({ pointerType: 'touch', clientX: 0, clientY: 0 }) }; };
+  const save = button();
+  const back = button();
+  const guard = pressGuard(() => view, () => clock);
+  guard.bind(save, () => { log.push('save'); view = 'save'; });
+  guard.bind(back, () => { log.push('back'); view = 'edit'; });
+  save.send('click'); clock = 30; back.send('click');
+  assert.deepEqual(log, ['save']);
+  clock = 1000; back.send('click');
+  assert.deepEqual(log, ['save', 'back']);
+  clock = 2000; save.send('pointerdown'); save.send('pointerup');
+  t.mock.timers.tick(350);
+  assert.deepEqual(log, ['save', 'back', 'save']);
+  clock = 2400; save.send('click');
+  assert.equal(log.length, 3);
+  clock = 4000; view = 'edit'; save.send('pointerdown'); save.send('pointercancel'); save.send('pointerup');
+  t.mock.timers.tick(350);
+  assert.equal(log.length, 3, '滑动不算点按');
 });

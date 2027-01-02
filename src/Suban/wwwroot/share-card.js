@@ -3,7 +3,7 @@ import { icon } from './icon.js';
 import { get, set } from './store.js';
 import { THEMES, buildShareUrl, formatCardDate, normalizeSharePrefs, resolveColor, sanitizeFilename } from './share-card-core.js';
 import { KaiFontError, MAX_NOTE_RUNES, canvasToBlob, renderShareCardCanvas } from './share-card-render.js';
-import { mobilePreview, prepareShare, shareHint } from './share-card-mobile.js';
+import { mobilePreview, prepareShare, pressGuard, saveRoute, shareHint } from './share-card-mobile.js';
 
 const PREFS_KEY = 'dengxia:share-card-prefs';
 
@@ -28,6 +28,7 @@ let state = null;
 let renderSeq = 0;
 let debounceTimer = 0;
 let statusTimer = 0;
+const press = pressGuard(() => state?.view);
 
 function revokePreview() {
   if (state?.previewUrl) {
@@ -123,8 +124,8 @@ async function paintNow() {
     state.previewUrl = preview || URL.createObjectURL(blob);
     modal.img.src = state.previewUrl;
     modal.img.alt = `《${state.payload.bookTitle}》书摘图片预览`;
-    // 解码时浏览器可能仍显示旧图。等新像素就绪才重新放行长按。
-    if (modal.img.decode) await modal.img.decode();
+    // 等新像素就绪再放行；有的浏览器解码不回音，最多等 1.5 秒。
+    await Promise.race([modal.img.decode?.().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1500))]);
     if (seq !== renderSeq) return;
     modal.truncNote.textContent = [quoteCut && '原文只印前 1200 字', noteCut && `想法只印前 ${MAX_NOTE_RUNES} 字`].filter(Boolean).join('，');
     modal.truncNote.hidden = !modal.truncNote.textContent;
@@ -156,8 +157,8 @@ function schedulePaint(delay = 0) {
   state.blob = null;
   state.share = null;
   modal.stage.classList.add('is-rendering');
-  if (state.mobile) modal.shareBtn.disabled = modal.saveBtn.disabled = true;
   setStatus('');
+  syncActions();
   if (delay <= 0) state.painting = paintNow();
   else debounceTimer = setTimeout(() => schedulePaint(0), delay);
 }
@@ -212,7 +213,8 @@ function syncActions() {
   modal.saveBtn.hidden = original;
   modal.saveBtn.textContent = mobile ? '保存到相册' : '保存图片';
   modal.saveBtn.classList.toggle('primary', !mobile);
-  modal.shareBtn.disabled = modal.saveBtn.disabled = mobile && !blob;
+  // 图没好时只是变淡，点了照样回话，不做成点不动的死按钮。
+  for (const btn of [modal.shareBtn, modal.saveBtn]) btn.setAttribute('aria-disabled', String(mobile && !blob));
   modal.copyBtn.hidden = !canCopyImage() || (mobile && (!original || !!share));
   modal.hint.hidden = !mobile;
   if (mobile) modal.hint.textContent = blob ? shareHint(view, !!share, navigator.userAgent) : '正在生成图片…';
@@ -221,7 +223,7 @@ function syncActions() {
 function switchView(view) {
   const previous = state.view;
   state.view = view;
-  if (view === 'edit' && !state.share) state.share = prepareShare(state.blob, state.filename);
+  if (view === 'edit' && state.blob && !state.share) state.share = prepareShare(state.blob, state.filename);
   setStatus('');
   syncActions();
   modal.stage.scrollTop = 0;
@@ -229,21 +231,39 @@ function switchView(view) {
   (view === 'edit' ? trigger : modal.backBtn).focus({ preventScroll: true });
 }
 
-async function shareImage() {
+/** 手机上图还没好就点了按钮：正在画就请人等等，画失败了就再画一次。 */
+function notReady() {
+  if (modal.stage.classList.contains('is-rendering')) setStatus('图片还在生成，请稍等一下。');
+  else schedulePaint();
+}
+
+async function shareImage(saving = state?.view === 'save') {
   const current = state;
-  // 连点只认第一下。有的系统分享完一直不回音，过一秒再点仍要有反应，浏览器报错就退回长按。
-  if (!current?.blob || performance.now() - current.sharedAt < 1000) return;
+  if (!current) return;
+  if (!current.blob) return notReady();
   if (!current.share) return switchView('share');
   const data = current.share;
-  // 必须在这次点按里直接唤起系统菜单，等异步绘图后再调会丢失手势授权。
-  current.sharedAt = performance.now();
-  try {
-    await navigator.share(data);
-  } catch (err) {
-    if (err?.name === 'AbortError' || state !== current || current.share !== data) return;
+  const startedAt = performance.now();
+  const live = () => state === current && current.share === data;
+  const fallback = () => {
+    if (!live()) return;
     current.share = null;
-    switchView(current.view === 'save' ? 'save' : 'share');
-    setStatus('暂时无法打开系统分享。', true);
+    switchView(saving ? 'save' : 'share');
+    setStatus('系统分享没有打开，请长按图片保存或转发。', true);
+  };
+  setStatus(saving ? '请在弹出的菜单里选「存储图像」' : '正在打开系统分享…');
+  // 有的浏览器收下请求却不弹菜单也不报错：等一会儿页面还在前台，就退回放大原图长按。
+  const silent = setTimeout(() => { if (!document.hidden && document.hasFocus()) fallback(); }, 2500);
+  try {
+    // 必须在这次点按里直接唤起系统菜单，等异步绘图后再调会丢失手势授权。
+    await navigator.share(data);
+    if (live()) setStatus('');
+  } catch (err) {
+    // 人来不及这么快点取消：刚调用就说「取消」的，其实是没弹出来。
+    if (err?.name !== 'AbortError' || performance.now() - startedAt < 400) fallback();
+    else if (live()) setStatus('');
+  } finally {
+    clearTimeout(silent);
   }
 }
 
@@ -411,15 +431,26 @@ function buildModal() {
   const shareBtn = Object.assign(el('button', 'button primary sc-share'), { type: 'button' });
   const shareLabel = el('span');
   shareBtn.append(icon('share'), shareLabel);
-  shareBtn.addEventListener('click', shareImage);
+  press.bind(shareBtn, () => shareImage());
   const backBtn = Object.assign(el('button', 'button', '返回编辑'), { type: 'button' });
   backBtn.setAttribute('aria-describedby', hint.id);
-  backBtn.addEventListener('click', () => switchView('edit'));
+  press.bind(backBtn, () => switchView('edit'));
 
   const saveBtn = Object.assign(el('button', 'button primary', '保存图片'), { type: 'button' });
-  saveBtn.addEventListener('click', async () => {
+  press.bind(saveBtn, async () => {
     if (!state) return;
-    if (state.mobile) return switchView('save');
+    if (state.mobile) {
+      if (!state.blob) return notReady();
+      const route = saveRoute(Boolean(state.share), navigator.userAgent);
+      if (route === 'share') return shareImage(true);
+      switchView('save');
+      if (route === 'download') {
+        // 有的浏览器不理网页下载又不报错，所以同时放大原图，留一条长按的路。
+        downloadBlob(state.blob, state.filename);
+        setStatus('已交给浏览器下载，相册里没有就长按图片保存');
+      }
+      return;
+    }
     const { filename } = state;
     try {
       downloadBlob(await freshBlob(), filename);
@@ -431,7 +462,7 @@ function buildModal() {
 
   const copyBtn = Object.assign(el('button', 'button', '复制图片'), { type: 'button' });
   copyBtn.hidden = !canCopyImage();
-  copyBtn.addEventListener('click', async () => {
+  press.bind(copyBtn, async () => {
     if (!state) return;
     try {
       // Safari 只认点击当下发起的写入，图还没好就把 Promise 交给它。
@@ -529,7 +560,6 @@ export function openShareCard(payload, onClose) {
     mobile: matchMedia('(pointer: coarse), (hover: none)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent),
     view: 'edit',
     share: null,
-    sharedAt: -Infinity,
     blob: null,
     painting: null,
     previewUrl: '',
@@ -550,6 +580,7 @@ export function openShareCard(payload, onClose) {
     for (const node of modal.behind) node.inert = true;
   }
   document.documentElement.classList.add('sc-open');
+  press.reset();
   modal.closeBtn.focus({ preventScroll: true });
   schedulePaint(0);
 }

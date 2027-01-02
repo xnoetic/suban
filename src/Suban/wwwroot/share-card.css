@@ -296,6 +296,8 @@ html.sc-open .sc-overlay img.sc-img {
 }
 .sc-share .icon { width: 1.125rem; height: 1.125rem; }
 .sc-actions .button[hidden] { display: none; }
+.sc-actions .button { touch-action: manipulation; }
+.sc-actions .button[aria-disabled="true"] { opacity: 0.45; }
 
 @media (max-width: 859px) {
   .sc-overlay {
@@ -338,6 +340,7 @@ html.sc-open .sc-overlay img.sc-img {
     padding: 0.75rem var(--edge, 1rem) 0.5rem;
   }
   .sc-foot { padding: 0.5rem var(--edge, 1rem) max(0.75rem, env(safe-area-inset-bottom)); }
+  .sc-status { text-align: center; }
   .sc-actions .button { flex: 1 1 0; padding-inline: 0.375rem; }
   .sc-themes {
     display: flex;
