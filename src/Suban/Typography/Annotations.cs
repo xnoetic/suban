@@ -1,5 +1,7 @@
 using System.IO.Compression;
+#if !SUBAN_CORE
 using Microsoft.Extensions.Caching.Memory;
+#endif
 using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -117,6 +119,7 @@ public sealed record VolumeAnnotations(
                 fn.AbsorbedBlockAts.Count > 0 ? fn.AbsorbedBlockAts : null,
                 fn.Sections.Count > 0 ? fn.Sections : null);
 
+#if !SUBAN_CORE
     private readonly Lazy<PreCompressed> _variantsJson = new(() =>
     {
         var dtos = Variants.Select(v => new VariantDto(
@@ -126,6 +129,7 @@ public sealed record VolumeAnnotations(
     });
 
     public PreCompressed VariantsJson => _variantsJson.Value;
+#endif
 }
 
 public sealed record VariantDto(
@@ -173,9 +177,11 @@ public sealed record ReaderMeta(
     [property: JsonPropertyName("annotationModel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnnotationModel = null,
     [property: JsonPropertyName("annotationVersion"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnnotationVersion = null)
 {
+#if !SUBAN_CORE
     public string ToSafeJson() => SafeJson.Serialize(VariantsUrl is null
         ? this
         : this with { Variants = [] });
+#endif
 }
 
 
@@ -305,7 +311,9 @@ public sealed partial class AnnotationIndex
         var books = libraries[Script.Hant].Books.ToDictionary(b => b.Id, StringComparer.Ordinal);
         var finder = finders[Script.Hant];
         var quoted = links.Where(l => l.AllWords.Count > 0).ToLookup(l => l.From, StringComparer.Ordinal);
+#if !SUBAN_CORE
         var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 24000 });
+#endif
         var result = new Dictionary<string, AnnotationIndex>(StringComparer.Ordinal);
         foreach (var (lang, library) in libraries)
         {
@@ -313,6 +321,7 @@ public sealed partial class AnnotationIndex
             {
                 if (!books.TryGetValue(id, out var book) || book.Volumes.FirstOrDefault(v => v.Slug == slug) is not { } volume)
                     return VolumeAnnotations.Empty;
+#if !SUBAN_CORE
                 return cache.GetOrCreate((lang, id, slug), entry =>
                 {
                     var page = ReadVolume(book, volume, variants.Rows.GetValueOrDefault($"{id}/variants.tsv"),
@@ -320,6 +329,10 @@ public sealed partial class AnnotationIndex
                     entry.Size = 1 + page.Variants.Count + page.FootnoteList.Count + page.SpansByBlockAt.Count;
                     return page;
                 })!;
+#else
+                return ReadVolume(book, volume, variants.Rows.GetValueOrDefault($"{id}/variants.tsv"),
+                    quoted[id], finder, library, lang, scripts, inlineLinks);
+#endif
             }, variants);
         }
         return result;

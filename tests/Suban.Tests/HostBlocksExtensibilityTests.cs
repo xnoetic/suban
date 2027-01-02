@@ -179,7 +179,7 @@ public sealed class HostBlocksExtensibilityTests(WebApplicationFactory<Program> 
         Assert.Contains("class=\"suban-figure\"", partialHtml); // 未覆写的 Illustration 回退素版默认视图
     }
 
-    internal static async Task<string> RenderBlocksAsync(IServiceProvider rootServices, IReadOnlyList<Block> blocks, ReaderHostOptions? host = null)
+    internal static async Task<string> RenderBlocksAsync(IServiceProvider rootServices, IReadOnlyList<Block> blocks, ReaderHostOptions? host = null, ReaderView? reader = null)
     {
         using var scope = rootServices.CreateScope();
         var sp = scope.ServiceProvider;
@@ -196,6 +196,7 @@ public sealed class HostBlocksExtensibilityTests(WebApplicationFactory<Program> 
             Model = blocks,
         };
         if (host is not null) viewData["ReaderHost"] = host;
+        if (reader is not null) viewData["ReaderView"] = reader;
 
         await using var writer = new StringWriter();
         var viewContext = new ViewContext(actionContext, viewResult.View, viewData, new TempDataDictionary(httpContext, tempData), writer, new HtmlHelperOptions());

@@ -751,9 +751,13 @@ public sealed partial record ReaderView(
         var variantDtos = ann.Variants.Select(v => new VariantDto(
             v.Id, v.BlockAt, v.Anchored, v.Omission, v.Verdict, v.Kind,
             v.Base, v.Compare, v.Note, v.Evidence, v.Context)).ToList();
+#if !SUBAN_CORE
         var variantsUrl = !inExcerpt && ann.Variants.Count > 30
             ? $"/meta/{book.Lang}/{book.Id}/{volumeSlug}.json?v={ann.VariantsJson.Hash[..12]}"
             : null;
+#else
+        string? variantsUrl = null;
+#endif
 
         var xrefDtos = ann.CrossRefs.Select(x => new CrossRefDto(
             x.Id, x.ToBook, x.Title, x.By, x.Era, x.Says, x.About, x.Phrase,

@@ -9,13 +9,16 @@ namespace Suban;
 public sealed record BookCover(string Paper, string Ink, int[] Cut, string Svg, string Hash)
 {
     // 宿主热刷新时书会一直用着，万一算到一半内存不够，不能把那次的错也记住，下次用到再算。
+#if !SUBAN_CORE
     private readonly Lazy<PreCompressed> _packed = new(() => PreCompressed.From(Svg, CompressionLevel.Optimal), LazyThreadSafetyMode.PublicationOnly);
+    public PreCompressed Packed => _packed.Value;
+#endif
     private readonly Lazy<string> _dataUri = new(() => Covers.EncodeDataUri(Svg), LazyThreadSafetyMode.PublicationOnly);
 
-    public PreCompressed Packed => _packed.Value;
     public string DataUri => _dataUri.Value;
 }
 
+#if !SUBAN_CORE
 /// <summary>一整架可见书目的合并封面样式表，将上百次封面 SVG 请求合并为 1 次 Brotli 预压缩强缓存请求。</summary>
 public sealed class CoverSheet
 {
@@ -31,6 +34,7 @@ public sealed class CoverSheet
         Data = PreCompressed.From(sb.ToString(), CompressionLevel.Optimal);
     }
 }
+#endif
 
 /// <summary>每部书的封面：底色、字色、书名怎样分行，以及由代码生成的 SVG 图案。</summary>
 public static partial class Covers
@@ -160,6 +164,7 @@ public static partial class Covers
         return sb.ToString();
     }
 
+#if !SUBAN_CORE
     /// <summary>向 HTTP 响应写入单张封面 SVG（含强 ETag、Accept-Encoding 预压缩与分组缓存隔离）。</summary>
     public static async Task WriteCoverAsync(HttpContext context, BookCover cover, bool held)
     {
@@ -182,6 +187,7 @@ public static partial class Covers
         if (!HttpMethods.IsHead(context.Request.Method))
             await context.Response.Body.WriteAsync(payload, context.RequestAborted);
     }
+#endif
 
     [GeneratedRegex(@"<\s*(script|foreignObject|iframe|object|embed|image|style)\b|\bon[a-z]+\s*=|javascript:", RegexOptions.IgnoreCase)]
     private static partial Regex UnsafeSvg();
