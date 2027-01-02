@@ -154,15 +154,6 @@
         _ => (kind, "strong", "lead"),
     };
 
-    // 白话释义头部元信息（兼容旧版无来源/模型的文件）。
-    static string GlossMeta(Gloss g)
-    {
-        if (string.IsNullOrEmpty(g.Model))
-            return string.IsNullOrEmpty(g.Source) ? "" : g.Source;
-        if (g.Model.StartsWith("原稿", StringComparison.Ordinal) || g.Model.Contains("公版原译", StringComparison.Ordinal))
-            return string.IsNullOrEmpty(g.Source) ? g.Model : $"{g.Model} · {g.Source}";
-        return string.IsNullOrEmpty(g.Source) ? $"由 {g.Model} 撰写" : $"由 {g.Model} 撰写 · {g.Source}";
-    }
     FootnoteSection? activeFnSection = null;
     var band = new TextbookBand(Model);
 }
@@ -298,7 +289,7 @@
             <p class="@(isAbsorbedDef ? "fn-def-block" : null)" data-at="@p.At" data-fnlayer="@defLayer">@RenderText(p.Text, p.At, 0, allowInlineNotes: !inFnSection && !isAbsorbedDef)@RenderAttached(p.At)</p>
             break;
         case Gloss g:
-            var glossMeta = GlossMeta(g);
+            var glossMeta = g.Meta;
             <details class="gloss" open>
                 <summary lang="zh-Hans"><span class="fold-label">@(hostOptions?.GlossName ?? "白话释义")</span></summary>
                 <div class="gloss-body">

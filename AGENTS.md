@@ -8,6 +8,7 @@
 - **严禁放入**：任何版权书稿或语料、Supabase 连接与业务表代码、账户/登录/分组逻辑、密钥、特定产品的专有业务组件（灯下排盘/3D 经脉留在 `dengxia`，文脉文学史/开屏/RAG 留在 `wenmai`，通过 `CustomBlock` + `IBlockExtensionRenderer` 与 `ReaderHostOptions` 挂接）。
 - **颜色规范**：全部样式只使用 `src/Suban/wwwroot/tokens.css` 的明暗 OKLCH 变量（明为朱批，暗为铜镜），新增任何样式须在明暗两套主题和桌面/手机端实测通过。站点壳子（页头导航、账户菜单、页脚、手机底栏）暂由宿主维护，经 `AssetBundlerOptions.ReaderShellCss` 注入。
 - **零字符偏移铁律**：任何新增块类型或段落分类规则不得改变原文字符的 Rune 偏移；剥去 HTML 标签后须与 `TextFormat.PlainText` 逐字一致。
+- **两处渲染须同步**：`_Blocks.cshtml`（阅读页）与 `Typography/BlockHtmlRenderer.cs`（无 Razor 宿主）各有一份块模板，改动任意一处须同步另一处，由 `FragmentMatchesTheReaderPageView` 逐块比对。
 
 ## 验证（不依赖 GitHub CI）
 

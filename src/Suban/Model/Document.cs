@@ -263,6 +263,19 @@ public sealed record Paragraph(string Text) : Block;
 /// <summary>灯下所撰或公版原译的白话释义，附在章节题目或卷首下；不计入原文字数、检索与源流引用。</summary>
 public sealed record Gloss(IReadOnlyList<string> Paragraphs, string? Source = null, string? Model = null) : Block
 {
+    /// <summary>展开出处后的说明（兼容旧版无来源或模型的文件）；没有可写的则为空。</summary>
+    public string Meta
+    {
+        get
+        {
+            var source = Source ?? "";
+            if (string.IsNullOrEmpty(Model)) return source;
+            var by = Model.StartsWith("原稿", StringComparison.Ordinal) || Model.Contains("公版原译", StringComparison.Ordinal)
+                ? Model : $"由 {Model} 撰写";
+            return source.Length == 0 ? by : $"{by} · {source}";
+        }
+    }
+
     /// <summary>出处收起时露在外面的一句：是不是模型写的、有没有人复核过，不点开也看得到。</summary>
     public string OriginLabel
     {

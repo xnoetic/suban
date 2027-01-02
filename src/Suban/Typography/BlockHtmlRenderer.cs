@@ -39,8 +39,22 @@ public static class SubanFragmentRenderer
         bool enableRuby = true,
         string inlineNoteLabel = "原书夹注")
     {
+        var book = ParseBook(title, markdown, profile, lang, scripts, enableFootnotes, enableRuby);
+        return RenderVolume(book, book.Volumes[0], inlineNoteLabel);
+    }
+
+    /// <summary>把单篇 Markdown 排成只有一卷的书，供片段渲染与阅读页视图的一致性核对共用。</summary>
+    internal static Book ParseBook(
+        string title,
+        string markdown,
+        ReadingProfile profile,
+        string lang,
+        ScriptTables? scripts = null,
+        bool enableFootnotes = true,
+        bool enableRuby = true)
+    {
         var safeTitle = string.IsNullOrWhiteSpace(title) ? TextFormat.WholeBook : title.Trim();
-        var normalized = NormalizeMarkdown(safeTitle, markdown);
+        var normalized = WithVolumeHeader(safeTitle, markdown);
         var volume = TextFormat.ReadVolume("note.md", normalized, notesInline: false);
         var effectiveProfile = profile == ReadingProfile.Auto ? InferProfile(volume.Blocks) : profile;
 
@@ -63,9 +77,7 @@ public static class SubanFragmentRenderer
         };
 
         var targetLang = lang == Script.Hant ? Script.Hant : Script.Hans;
-        var converted = book.In(targetLang, scripts ?? ScriptTables.LoadDefault());
-        var targetVolume = converted.Volumes[0];
-        return RenderVolume(converted, targetVolume, inlineNoteLabel);
+        return book.In(targetLang, scripts ?? ScriptTables.LoadDefault());
     }
 
     /// <summary>将已解析的 <see cref="Book"/> 与 <see cref="Volume"/> 渲染为素版 HTML 片段。</summary>
@@ -316,6 +328,9 @@ public static class SubanFragmentRenderer
                     sb.Append("<details class=\"gloss\" open><summary lang=\"zh-Hans\"><span class=\"fold-label\">白话释义</span></summary><div class=\"gloss-body\">");
                     foreach (var gp in g.Paragraphs)
                         sb.Append("<p>").Append(Encoder.Encode(gp)).Append("</p>");
+                    if (g.Meta is { Length: > 0 } glossMeta)
+                        sb.Append("<details class=\"origin\" lang=\"zh-Hans\"><summary>").Append(Encoder.Encode(g.OriginLabel))
+                          .Append("</summary><p>").Append(Encoder.Encode(glossMeta)).Append("</p></details>");
                     sb.Append("</div></details>");
                     break;
 
@@ -371,6 +386,15 @@ public static class SubanFragmentRenderer
                     }
                     sb.Append("</figure>");
                     break;
+
+                case Illustration il:
+                    features.Add("插图");
+                    RenderIllustration(sb, il);
+                    break;
+
+                // 古注组、图解和宿主扩展块要靠阅读页的视图与脚本才能排；宁可报错，也不能悄悄少一块。
+                default:
+                    throw new NotSupportedException($"素版片段渲染器不支持 {block.GetType().Name} 块，请改用阅读页视图 Suban/_Blocks。");
             }
 
             if (standaloneFn is not null)
@@ -397,7 +421,7 @@ public static class SubanFragmentRenderer
             ReadingProfile.Novel => "text novel",
             ReadingProfile.Poetry => "text poetry",
             ReadingProfile.Drama => "text drama",
-            ReadingProfile.Multilingual => "text modern",
+            ReadingProfile.Multilingual => "text multilingual",
             _ => "text classical",
         };
 
@@ -415,16 +439,22 @@ public static class SubanFragmentRenderer
 
     private delegate string PartRenderer(string text, int blockAt, int offset, bool allowInlineNotes, bool last, bool allowMath, ref int inlineSeq);
 
-    private static string NormalizeMarkdown(string title, string markdown)
+    /// <summary>
+    /// 补上解析器要求的卷首行。正文自带的首行「# 标题」与篇名相同时由页面标题承担；
+    /// 不同则作为正文标题保留，不能随卷首行一起丢掉。
+    /// </summary>
+    private static string WithVolumeHeader(string title, string markdown)
     {
-        var body = (markdown ?? "").Replace("\r\n", "\n").Trim();
-        if (body.Length == 0)
-            return $"# {title}\n";
-        var firstLineEnd = body.IndexOf('\n');
-        var firstLine = firstLineEnd < 0 ? body : body[..firstLineEnd];
-        if (firstLine.StartsWith("# ", StringComparison.Ordinal))
-            return body;
-        return $"# {title}\n\n{body}";
+        const string header = "# 笔记\n\n";
+        var body = (markdown ?? "").ReplaceLineEndings("\n").Trim();
+        if (!body.StartsWith("# ", StringComparison.Ordinal))
+            return header + body;
+        var end = body.IndexOf('\n');
+        var heading = (end < 0 ? body : body[..end])[2..].Trim();
+        var rest = end < 0 ? "" : body[(end + 1)..];
+        return heading == title || heading.Length == 0
+            ? header + rest
+            : $"{header}## {heading}\n\n{rest}";
     }
 
     private static ReadingProfile InferProfile(IReadOnlyList<Block> blocks)
@@ -580,6 +610,25 @@ public static class SubanFragmentRenderer
             sb.Append("</tr>");
         }
         sb.Append("</table>");
+    }
+
+    private static void RenderIllustration(StringBuilder sb, Illustration il)
+    {
+        sb.Append("<figure class=\"suban-figure\"><img src=\"").Append(Encoder.Encode(il.Src))
+          .Append("\" alt=\"").Append(Encoder.Encode(il.Alt)).Append('"');
+        if (il.Width is { } width) sb.Append(" width=\"").Append(width).Append('"');
+        if (il.Height is { } height) sb.Append(" height=\"").Append(height).Append('"');
+        sb.Append(" loading=\"lazy\" decoding=\"async\" />");
+        var hasCaption = !string.IsNullOrWhiteSpace(il.Caption);
+        var hasSource = !string.IsNullOrWhiteSpace(il.SourceNote);
+        if (hasCaption || hasSource)
+        {
+            sb.Append("<figcaption>");
+            if (hasCaption) sb.Append("<span>").Append(Encoder.Encode(il.Caption!)).Append("</span>");
+            if (hasSource) sb.Append("<span class=\"suban-figure-src\">").Append(Encoder.Encode(il.SourceNote!)).Append("</span>");
+            sb.Append("</figcaption>");
+        }
+        sb.Append("</figure>");
     }
 
     private static void AppendP(StringBuilder sb, string? cls, int at, string? fnLayer, string? lang, string innerHtml)
