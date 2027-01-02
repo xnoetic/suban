@@ -245,22 +245,23 @@ async function shareImage(saving = state?.view === 'save') {
   const data = current.share;
   const startedAt = performance.now();
   const live = () => state === current && current.share === data;
-  const fallback = () => {
+  const fallback = (why) => {
     if (!live()) return;
     current.share = null;
     switchView(saving ? 'save' : 'share');
-    setStatus('系统分享没有打开，请长按图片保存或转发。', true);
+    // 各家浏览器失败的原因不一样，把原话带上，读者截图就能对症。
+    setStatus(`系统分享没有打开，请长按图片保存或转发。（${why}，${Math.round(performance.now() - startedAt)} 毫秒）`, true);
   };
   setStatus(saving ? '请在弹出的菜单里选「存储图像」' : '正在打开系统分享…');
   // 有的浏览器收下请求却不弹菜单也不报错：等一会儿页面还在前台，就退回放大原图长按。
-  const silent = setTimeout(() => { if (!document.hidden && document.hasFocus()) fallback(); }, 2500);
+  const silent = setTimeout(() => { if (!document.hidden && document.hasFocus()) fallback('没有回音'); }, 2500);
   try {
     // 必须在这次点按里直接唤起系统菜单，等异步绘图后再调会丢失手势授权。
     await navigator.share(data);
     if (live()) setStatus('');
   } catch (err) {
-    // 人来不及这么快点取消：刚调用就说「取消」的，其实是没弹出来。
-    if (err?.name !== 'AbortError' || performance.now() - startedAt < 400) fallback();
+    // 人来不及这么快点取消：刚调用就说「取消」的，其实是没弹出来。Chromium 内部出错也报 AbortError，只有原话不同。
+    if (err?.name !== 'AbortError' || /failed|could not/i.test(err.message) || performance.now() - startedAt < 400) fallback(`${err?.name}: ${err?.message}`);
     else if (live()) setStatus('');
   } finally {
     clearTimeout(silent);
