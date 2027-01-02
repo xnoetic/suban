@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <IsAotCompatible>true</IsAotCompatible>
+    <RootNamespace>Suban</RootNamespace>
+    <AssemblyName>Suban.Core</AssemblyName>
+    <DefineConstants>$(DefineConstants);SUBAN_CORE</DefineConstants>
+    <Description>素版（Suban）无 ASP.NET Core / Razor 依赖的纯 C# 排版内核，供 NativeAOT 桌面宿主与本地工具直接引用。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Suban\Model\*.cs" Link="Model\%(Filename)%(Extension)" />
+    <Compile Include="..\Suban\Typography\*.cs" Link="Typography\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\Suban\glyphs\*.txt" LogicalName="Suban.Glyphs.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

@@ -13,6 +13,7 @@ public static partial class Script
     public const string Hans = "zh-Hans";
     public const string Hant = "zh-Hant";
 
+#if !SUBAN_CORE
     /// <summary>读者选的字体。没选过就看浏览器的语言：台湾、香港、澳门用繁体，其余用简体。</summary>
     public static string Of(HttpRequest request) => request.Cookies["script"] switch
     {
@@ -26,6 +27,7 @@ public static partial class Script
 
     [GeneratedRegex("hant|tw|hk|mo", RegexOptions.IgnoreCase)]
     private static partial Regex Traditional();
+#endif
 }
 
 /// <summary>

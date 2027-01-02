@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Suban/Suban.csproj" />
+    <Project Path="src/Suban.Core/Suban.Core.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Suban.Demo/Suban.Demo.csproj" />

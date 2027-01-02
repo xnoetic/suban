@@ -2,7 +2,7 @@
 
 > 素纸成版，把字稳稳印在纸上。
 
-**素版（Suban）** 是面向中文古籍、现代著作与世界文学原典的 **.NET 10 Razor Class Library (RCL)** 排版与阅读交互引擎，由 `xnoetic/dengxia`（灯下）与 `xnoetic/wenmai`（文脉）共用，作为唯一的排版真相源。
+**素版（Suban）** 是面向中文古籍、现代著作与世界文学原典的 **.NET 10 Razor Class Library (RCL)** 排版与阅读交互引擎（另提供无 MVC/Razor 依赖、兼容 NativeAOT 的纯 C# 内核 `Suban.Core`），由 `xnoetic/dengxia`（灯下）、`xnoetic/wenmai`（文脉）与 `xnoetic/longe`（Longe 拾页笔记）共用，作为唯一的排版真相源。
 
 ## 核心能力
 
@@ -50,17 +50,19 @@
 
 ## 在宿主项目中引用
 
-`xnoetic/dengxia` 与 `xnoetic/wenmai` 均通过公开仓库 `git submodule` 挂载到 `vendor/suban` 锁定版本：
+`xnoetic/dengxia`、`xnoetic/wenmai` 与 `xnoetic/longe` 均通过公开仓库 `git submodule` 挂载到 `vendor/suban` 锁定版本：
 
 ```bash
 git submodule add https://github.com/xnoetic/suban.git vendor/suban
 ```
 
-宿主项目直接引用 submodule 内的 `Suban.csproj`：
+Web 宿主项目直接引用 submodule 内的 `Suban.csproj`；无 MVC/Razor 依赖或需 NativeAOT 的宿主（如 `longe`）可引用 `Suban.Core.csproj` 并直接调用 `SubanFragmentRenderer`：
 
 ```xml
 <ItemGroup>
   <ProjectReference Include="..\..\vendor\suban\src\Suban\Suban.csproj" />
+  <!-- 或无 Razor 依赖的纯 C# 内核： -->
+  <!-- <ProjectReference Include="..\..\vendor\suban\src\Suban.Core\Suban.Core.csproj" /> -->
 </ItemGroup>
 ```
 
