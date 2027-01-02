@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownToPlain, renderMarkdown } from '../../../src/Suban/wwwroot/markdown.js';
+import { markdownToPlain, renderInlineMarkdown, renderMarkdown } from '../../../src/Suban/wwwroot/markdown.js';
 
 function createFakeDom() {
   function escAttr(s) {
@@ -207,4 +207,11 @@ test('markdownToPlain 去除全部 Markdown 记号并保留清晰可读结构', 
   assert.match(plain, /  · 子项甲/);
   assert.match(plain, /☑ 已核对/);
   assert.match(plain, /列一｜列二\n甲｜乙/);
+});
+
+test('renderInlineMarkdown 在白话对照段落内渲染行内 Markdown 与列表圆点', () => {
+  const { root } = createFakeDom();
+  const p = root();
+  renderInlineMarkdown(p, '1. **有所间隔，合而不敢合**：如甲己之间。\n- 甲为阳木，见 *庚金*。');
+  assert.equal(p.innerHtml(), '1. <strong>有所间隔，合而不敢合</strong>：如甲己之间。\n• 甲为阳木，见 <em>庚金</em>。');
 });

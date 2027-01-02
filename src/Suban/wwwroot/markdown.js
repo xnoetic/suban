@@ -701,6 +701,25 @@ export function renderMarkdown(target, markdown, options = {}) {
   target.replaceChildren(frag);
 }
 
+/** 在单个段落容器内安全渲染行内 Markdown（保留换行，用于白话对照等已有段落结构）。 */
+export function renderInlineMarkdown(target, text, options = {}) {
+  const doc = target.ownerDocument || document;
+  const frag = doc.createDocumentFragment();
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const bullets = options.bullets !== false;
+  const inlineTransform = options.inlineTransform ?? null;
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) frag.append(options.breaks ? doc.createElement('br') : doc.createTextNode('\n'));
+    let line = lines[i];
+    if (bullets) {
+      const m = line.match(/^[ ]*([-*+])[ \t]+(.+)$/);
+      if (m && !HR_RE.test(line)) line = `• ${m[2]}`;
+    }
+    appendInline(frag, parseInline(line, { streaming: Boolean(options.streaming) && i === lines.length - 1 }), doc, inlineTransform, false);
+  }
+  target.replaceChildren(frag);
+}
+
 function inlineToPlain(nodes) {
   let out = '';
   for (const node of nodes) {

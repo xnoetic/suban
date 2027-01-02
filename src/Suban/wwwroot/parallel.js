@@ -6,6 +6,7 @@ import { keepPlace } from './reader-ui.js';
 import { countRunes } from './marks-offset.js';
 import { tighten } from './punct.js';
 import { hasKatexAssets, loadKatex, renderRichText } from './math-render.js';
+import { renderInlineMarkdown } from './markdown.js';
 import { alignSentencePairs, columnRatios, normalizeMobileMode, normalizeProfile, shouldDefaultParallel, splitParallelTitle, stripExplicitBreaks } from './parallel-core.js';
 
 const root = document.documentElement;
@@ -179,7 +180,7 @@ if (text && page && metaEl) {
       return track.profile === 'classical-modern' ? 'sans' : 'serif';
     }
 
-    function renderTargetText(container, content) {
+    function renderTargetText(container, content, fromGloss = false) {
       if (content.includes('$') && hasKatexAssets()) {
         renderRichText(container, content, window.katex);
         if (!window.katex) {
@@ -189,6 +190,8 @@ if (text && page && metaEl) {
             tighten(container); // 公式后到，整段重写过，收紧也要重来
           });
         }
+      } else if (fromGloss) {
+        renderInlineMarkdown(container, content, { bullets: true });
       } else {
         container.textContent = content;
       }
@@ -589,7 +592,7 @@ if (text && page && metaEl) {
           } else {
             for (const para of info.entry.texts) {
               const p = document.createElement('p');
-              renderTargetText(p, stripExplicitBreaks(para));
+              renderTargetText(p, stripExplicitBreaks(para), Boolean(track.fromGloss));
               secInner.append(p);
             }
           }
